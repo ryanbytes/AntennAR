@@ -26,6 +26,10 @@ const pendingTiles = new Set<string>();
 const failedTileAt = new Map<string, number>();
 let origin: Origin | null = null;
 let heading: number | null = null;
+let headingSource: 'compass' | 'gps' | null = null;
+let gpsHeadingLastAt = 0;
+let gpsHeadingSamples: { degrees: number; at: number }[] = [];
+let reportedSpeed = 0;
 let cameraStream: MediaStream | null = null;
 let watchId: number | null = null;
 let usingManualOrigin = false;
@@ -257,6 +261,19 @@ function requestLocation() {
     locationSamples = locationSamples.filter(sample => now - sample.at <= 8000);
     locationSamples.push({lat:position.coords.latitude,lon:position.coords.longitude,accuracy:position.coords.accuracy,at:now});
     if (locationSamples.length > 7) locationSamples.shift();
+    const gpsSpeed = position.coords.speed;
+    reportedSpeed = typeof gpsSpeed === 'number' && Number.isFinite(gpsSpeed)
+      ? gpsSpeed
+      : estimateTravelSpeed(locationSamples);
+    const gpsCourse = position.coords.heading;
+    if (typeof gpsCourse === 'number' && Number.isFinite(gpsCourse)
+      && reportedSpeed >= 1.5 && position.coords.accuracy <= 100) {
+      applyGpsCourse(gpsCourse, now);
+    } else if (headingSource === 'gps' && now - gpsHeadingLastAt > 6000) {
+      headingSource = null;
+      headingSamples = [];
+      $('cardinal').textContent = 'COMPASS';
+    }
     const median = (values: number[]) => values.sort((a,b) => a-b)[Math.floor(values.length / 2)];
     const next = {
       lat: median(locationSamples.map(sample => sample.lat)),
@@ -276,6 +293,37 @@ function requestLocation() {
     origin = next; usingManualOrigin = false;
     $('gps-dot').classList.add('active'); $('origin-label').textContent = 'Using live device location'; updateNearby(); void loadNearbyTiles();
   }, () => { if (!origin) $('origin-label').textContent = 'Location denied · set an origin'; $('gps-dot').classList.remove('active'); }, {enableHighAccuracy:true,maximumAge:15000,timeout:12000});
+}
+function estimateTravelSpeed(samples: { lat:number; lon:number; accuracy:number; at:number }[]) {
+  if (samples.length < 2) return 0;
+  const first = samples[0], last = samples[samples.length - 1];
+  const elapsed = (last.at - first.at) / 1000;
+  return elapsed > 0 ? distanceBetween(first, last) * 1609.344 / elapsed : 0;
+}
+function applyGpsCourse(degrees: number, now: number) {
+  gpsHeadingSamples = gpsHeadingSamples.filter(sample => now - sample.at <= 5000);
+  gpsHeadingSamples.push({degrees:normalize(degrees),at:now});
+  if (gpsHeadingSamples.length > 5) gpsHeadingSamples.shift();
+  // A circular mean avoids the 359°/0° discontinuity. Require two fixes to
+  // avoid handing the camera over to one isolated GPS course spike.
+  if (gpsHeadingSamples.length < 2) return;
+  const east = gpsHeadingSamples.reduce((sum, sample) => sum + Math.sin(sample.degrees * Math.PI / 180), 0);
+  const north = gpsHeadingSamples.reduce((sum, sample) => sum + Math.cos(sample.degrees * Math.PI / 180), 0);
+  if (Math.hypot(east, north) < 0.5) return;
+  const course = normalize(Math.atan2(east, north) * 180 / Math.PI);
+  if (heading === null || headingSource !== 'gps') heading = course;
+  else {
+    const delta = ((course - heading + 540) % 360) - 180;
+    heading = normalize(heading + delta * 0.55);
+  }
+  headingSource = 'gps';
+  gpsHeadingLastAt = now;
+  $('heading').textContent = `${String(Math.round(heading)).padStart(3,'0')}°`;
+  $('cardinal').textContent = 'GPS COURSE';
+  $('sensor-warning').classList.add('hidden');
+  renderAzimuthGuide();
+  if (field.classList.contains('camera-on')) field.classList.remove('radar-on');
+  updateRelative();
 }
 function requestOrientationPermission(): Promise<boolean> {
   if (typeof DeviceOrientationEvent === 'undefined') return Promise.resolve(false);
@@ -304,6 +352,9 @@ function attachOrientation() {
   }, 5000);
 }
 function onOrientation(event: Event) {
+  // In a moving vehicle, prefer GPS course over a magnetic compass affected
+  // by the vehicle body and electronics.
+  if (headingSource === 'gps' && Date.now() - gpsHeadingLastAt < 6000 && reportedSpeed >= 1.5) return;
   const e = event as DeviceOrientationEvent & { webkitCompassHeading?:number; webkitCompassAccuracy?:number; absolute?:boolean };
   let degrees: number | null = null;
   if (typeof e.webkitCompassHeading === 'number' && (e.webkitCompassAccuracy === undefined || e.webkitCompassAccuracy < 45)) degrees = e.webkitCompassHeading;
@@ -336,6 +387,7 @@ function onOrientation(event: Event) {
     heading = normalize(heading + movement);
   }
   headingLastAt = now; orientationEvents++;
+  headingSource = 'compass';
   $('heading').textContent = `${String(Math.round(heading)).padStart(3,'0')}°`; $('cardinal').textContent = compassPoint(heading); $('sensor-warning').classList.add('hidden');
   renderAzimuthGuide();
   if (field.classList.contains('camera-on')) field.classList.remove('radar-on'); else field.classList.add('radar-on');
@@ -472,7 +524,7 @@ function locationStop() {
   cameraStream?.getTracks().forEach(track => track.stop()); cameraStream = null; video.srcObject = null;
   window.removeEventListener(orientationEventType, onOrientation as EventListener, true);
   field.classList.remove('started','camera-on'); $('start-label').textContent='Start field view'; $('start-button').querySelector('.start-icon')!.textContent='▶'; $('view-mode').textContent='RADAR VIEW';
-  heading = null; headingLastAt = 0; headingSamples = []; orientationEvents = 0; $('heading').textContent='—'; $('cardinal').textContent='HEADING'; field.classList.remove('radar-on'); renderMarkers(); renderRadar();
+  heading = null; headingSource = null; gpsHeadingLastAt = 0; gpsHeadingSamples = []; reportedSpeed = 0; headingLastAt = 0; headingSamples = []; orientationEvents = 0; $('heading').textContent='—'; $('cardinal').textContent='HEADING'; field.classList.remove('radar-on'); renderMarkers(); renderRadar();
   renderAzimuthGuide();
 }
 $('save-origin').addEventListener('click', () => saveManualOrigin(($('manual-lat') as HTMLInputElement).value, ($('manual-lon') as HTMLInputElement).value));
