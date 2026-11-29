@@ -28,7 +28,6 @@ let origin: Origin | null = null;
 let heading: number | null = null;
 let headingSource: 'compass' | 'gps' | null = null;
 let gpsHeadingLastAt = 0;
-let gpsHeadingSamples: { degrees: number; at: number }[] = [];
 let reportedSpeed = 0;
 let cameraStream: MediaStream | null = null;
 let watchId: number | null = null;
@@ -258,9 +257,9 @@ function requestLocation() {
   if (watchId !== null) navigator.geolocation.clearWatch(watchId);
   watchId = navigator.geolocation.watchPosition(position => {
     const now = Date.now();
-    locationSamples = locationSamples.filter(sample => now - sample.at <= 8000);
+    locationSamples = locationSamples.filter(sample => now - sample.at <= 2500);
     locationSamples.push({lat:position.coords.latitude,lon:position.coords.longitude,accuracy:position.coords.accuracy,at:now});
-    if (locationSamples.length > 7) locationSamples.shift();
+    if (locationSamples.length > 5) locationSamples.shift();
     const gpsSpeed = position.coords.speed;
     reportedSpeed = typeof gpsSpeed === 'number' && Number.isFinite(gpsSpeed)
       ? gpsSpeed
@@ -276,23 +275,28 @@ function requestLocation() {
     }
     const median = (values: number[]) => values.sort((a,b) => a-b)[Math.floor(values.length / 2)];
     const next = {
-      lat: median(locationSamples.map(sample => sample.lat)),
-      lon: median(locationSamples.map(sample => sample.lon)),
+      // A rolling median steadies a parked phone, but trails a moving car.
+      // Follow the latest fix while moving and keep the median while stopped.
+      lat: reportedSpeed > 2 ? position.coords.latitude : median(locationSamples.map(sample => sample.lat)),
+      lon: reportedSpeed > 2 ? position.coords.longitude : median(locationSamples.map(sample => sample.lon)),
       label: 'Live device location'
     };
     if (origin && !usingManualOrigin) {
       const displacement = distanceBetween(origin, next) * 1609.344;
-      if (displacement < 0.6) return;
+      if (displacement < (reportedSpeed > 2 ? 0.35 : 0.6)) return;
       const accuracy = median(locationSamples.map(sample => sample.accuracy));
       const first = locationSamples[0], last = locationSamples[locationSamples.length - 1];
       const sampleSpeed = distanceBetween(first, last) * 1609.344 / Math.max(1, (last.at - first.at) / 1000);
-      const weight = sampleSpeed > 0.8 ? 0.45 : displacement > accuracy * 2 ? 0.5 : 0.1;
+      const weight = reportedSpeed > 2 ? 0.98 : sampleSpeed > 0.8 ? 0.45 : displacement > accuracy * 2 ? 0.5 : 0.1;
       next.lat = origin.lat + (next.lat - origin.lat) * weight;
       next.lon = origin.lon + (next.lon - origin.lon) * weight;
     }
     origin = next; usingManualOrigin = false;
-    $('gps-dot').classList.add('active'); $('origin-label').textContent = 'Using live device location'; updateNearby(); void loadNearbyTiles();
-  }, () => { if (!origin) $('origin-label').textContent = 'Location denied · set an origin'; $('gps-dot').classList.remove('active'); }, {enableHighAccuracy:true,maximumAge:15000,timeout:12000});
+    $('gps-dot').classList.add('active'); $('origin-label').textContent = reportedSpeed > 2
+      ? `Live location · moving · ±${Math.round(position.coords.accuracy)} m`
+      : `Live location · ±${Math.round(position.coords.accuracy)} m`;
+    updateNearby(); void loadNearbyTiles();
+  }, () => { if (!origin) $('origin-label').textContent = 'Location denied · set an origin'; $('gps-dot').classList.remove('active'); }, {enableHighAccuracy:true,maximumAge:0,timeout:12000});
 }
 function estimateTravelSpeed(samples: { lat:number; lon:number; accuracy:number; at:number }[]) {
   if (samples.length < 2) return 0;
@@ -301,20 +305,13 @@ function estimateTravelSpeed(samples: { lat:number; lon:number; accuracy:number;
   return elapsed > 0 ? distanceBetween(first, last) * 1609.344 / elapsed : 0;
 }
 function applyGpsCourse(degrees: number, now: number) {
-  gpsHeadingSamples = gpsHeadingSamples.filter(sample => now - sample.at <= 5000);
-  gpsHeadingSamples.push({degrees:normalize(degrees),at:now});
-  if (gpsHeadingSamples.length > 5) gpsHeadingSamples.shift();
-  // A circular mean avoids the 359°/0° discontinuity. Require two fixes to
-  // avoid handing the camera over to one isolated GPS course spike.
-  if (gpsHeadingSamples.length < 2) return;
-  const east = gpsHeadingSamples.reduce((sum, sample) => sum + Math.sin(sample.degrees * Math.PI / 180), 0);
-  const north = gpsHeadingSamples.reduce((sum, sample) => sum + Math.cos(sample.degrees * Math.PI / 180), 0);
-  if (Math.hypot(east, north) < 0.5) return;
-  const course = normalize(Math.atan2(east, north) * 180 / Math.PI);
+  const course = normalize(degrees);
   if (heading === null || headingSource !== 'gps') heading = course;
   else {
     const delta = ((course - heading + 540) % 360) - 180;
-    heading = normalize(heading + delta * 0.55);
+    // GPS course is already derived from movement; a fast EMA keeps turns
+    // responsive without drawing the compass noise back into the camera view.
+    heading = normalize(heading + delta * 0.93);
   }
   headingSource = 'gps';
   gpsHeadingLastAt = now;
@@ -524,7 +521,7 @@ function locationStop() {
   cameraStream?.getTracks().forEach(track => track.stop()); cameraStream = null; video.srcObject = null;
   window.removeEventListener(orientationEventType, onOrientation as EventListener, true);
   field.classList.remove('started','camera-on'); $('start-label').textContent='Start field view'; $('start-button').querySelector('.start-icon')!.textContent='▶'; $('view-mode').textContent='RADAR VIEW';
-  heading = null; headingSource = null; gpsHeadingLastAt = 0; gpsHeadingSamples = []; reportedSpeed = 0; headingLastAt = 0; headingSamples = []; orientationEvents = 0; $('heading').textContent='—'; $('cardinal').textContent='HEADING'; field.classList.remove('radar-on'); renderMarkers(); renderRadar();
+  heading = null; headingSource = null; gpsHeadingLastAt = 0; reportedSpeed = 0; headingLastAt = 0; headingSamples = []; orientationEvents = 0; $('heading').textContent='—'; $('cardinal').textContent='HEADING'; field.classList.remove('radar-on'); renderMarkers(); renderRadar();
   renderAzimuthGuide();
 }
 $('save-origin').addEventListener('click', () => saveManualOrigin(($('manual-lat') as HTMLInputElement).value, ($('manual-lon') as HTMLInputElement).value));
