@@ -27,7 +27,7 @@ const failedTileAt = new Map<string, number>();
 let origin: Origin | null = null;
 let heading: number | null = null;
 let headingSource: 'compass' | 'gps' | null = null;
-let gpsHeadingLastAt = 0;
+let gpsHeadingSamples: { degrees: number; at: number }[] = [];
 let reportedSpeed = 0;
 let cameraStream: MediaStream | null = null;
 let watchId: number | null = null;
@@ -268,10 +268,10 @@ function requestLocation() {
     if (typeof gpsCourse === 'number' && Number.isFinite(gpsCourse)
       && reportedSpeed >= 1.5 && position.coords.accuracy <= 100) {
       applyGpsCourse(gpsCourse, now);
-    } else if (headingSource === 'gps' && now - gpsHeadingLastAt > 6000) {
-      headingSource = null;
-      headingSamples = [];
-      $('cardinal').textContent = 'COMPASS';
+    } else if (headingSource === 'gps') {
+      // Retain vehicle course while stopped; the car body can corrupt the
+      // magnetometer exactly when a red light pauses GPS course updates.
+      $('cardinal').textContent = 'GPS HOLD';
     }
     const median = (values: number[]) => values.sort((a,b) => a-b)[Math.floor(values.length / 2)];
     const next = {
@@ -305,18 +305,22 @@ function estimateTravelSpeed(samples: { lat:number; lon:number; accuracy:number;
   return elapsed > 0 ? distanceBetween(first, last) * 1609.344 / elapsed : 0;
 }
 function applyGpsCourse(degrees: number, now: number) {
+  gpsHeadingSamples = gpsHeadingSamples.filter(sample => now - sample.at <= 4000);
+  gpsHeadingSamples.push({degrees:normalize(degrees),at:now});
+  if (gpsHeadingSamples.length > 3) gpsHeadingSamples.shift();
   const course = normalize(degrees);
   if (heading === null || headingSource !== 'gps') heading = course;
   else {
-    const delta = ((course - heading + 540) % 360) - 180;
-    // GPS course is already derived from movement; a fast EMA keeps turns
-    // responsive without drawing the compass noise back into the camera view.
-    heading = normalize(heading + delta * 0.93);
+    // A circular median rejects one bad GPS course while a moderate response
+    // still lets the markers follow a real vehicle turn promptly.
+    const offsets = gpsHeadingSamples.map(sample => ((sample.degrees - heading! + 540) % 360) - 180).sort((a,b) => a-b);
+    const middle = Math.floor(offsets.length / 2);
+    const targetDelta = offsets.length % 2 ? offsets[middle] : (offsets[middle - 1] + offsets[middle]) / 2;
+    heading = normalize(heading + targetDelta * 0.65);
   }
   headingSource = 'gps';
-  gpsHeadingLastAt = now;
   $('heading').textContent = `${String(Math.round(heading)).padStart(3,'0')}°`;
-  $('cardinal').textContent = 'GPS COURSE';
+  $('cardinal').textContent = reportedSpeed < 1.5 ? 'GPS HOLD' : 'GPS COURSE';
   $('sensor-warning').classList.add('hidden');
   renderAzimuthGuide();
   if (field.classList.contains('camera-on')) field.classList.remove('radar-on');
@@ -349,9 +353,9 @@ function attachOrientation() {
   }, 5000);
 }
 function onOrientation(event: Event) {
-  // In a moving vehicle, prefer GPS course over a magnetic compass affected
-  // by the vehicle body and electronics.
-  if (headingSource === 'gps' && Date.now() - gpsHeadingLastAt < 6000 && reportedSpeed >= 1.5) return;
+  // Once vehicle course is established, do not let a vehicle-disturbed
+  // magnetometer take over during brief stops or gaps between GPS fixes.
+  if (headingSource === 'gps') return;
   const e = event as DeviceOrientationEvent & { webkitCompassHeading?:number; webkitCompassAccuracy?:number; absolute?:boolean };
   let degrees: number | null = null;
   if (typeof e.webkitCompassHeading === 'number' && (e.webkitCompassAccuracy === undefined || e.webkitCompassAccuracy < 45)) degrees = e.webkitCompassHeading;
@@ -521,7 +525,7 @@ function locationStop() {
   cameraStream?.getTracks().forEach(track => track.stop()); cameraStream = null; video.srcObject = null;
   window.removeEventListener(orientationEventType, onOrientation as EventListener, true);
   field.classList.remove('started','camera-on'); $('start-label').textContent='Start field view'; $('start-button').querySelector('.start-icon')!.textContent='▶'; $('view-mode').textContent='RADAR VIEW';
-  heading = null; headingSource = null; gpsHeadingLastAt = 0; reportedSpeed = 0; headingLastAt = 0; headingSamples = []; orientationEvents = 0; $('heading').textContent='—'; $('cardinal').textContent='HEADING'; field.classList.remove('radar-on'); renderMarkers(); renderRadar();
+  heading = null; headingSource = null; gpsHeadingSamples = []; reportedSpeed = 0; headingLastAt = 0; headingSamples = []; orientationEvents = 0; $('heading').textContent='—'; $('cardinal').textContent='HEADING'; field.classList.remove('radar-on'); renderMarkers(); renderRadar();
   renderAzimuthGuide();
 }
 $('save-origin').addEventListener('click', () => saveManualOrigin(($('manual-lat') as HTMLInputElement).value, ($('manual-lon') as HTMLInputElement).value));
