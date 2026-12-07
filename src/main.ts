@@ -227,10 +227,13 @@ function renderMarkers() {
     rowEnds[row] = right;
     labelLayout.set(site.id, {row, shift: labelCenter - pinX});
   }
+  const lastLabelRow = Math.max(0, ...[...labelLayout.values()].map(label => label.row));
+  const markerY = Math.min(42, Math.max(18,
+    (field.clientHeight - 30 - (lastLabelRow * 64 + 60) - 27) / field.clientHeight * 100));
   for (const site of onscreen) {
     const delta = ((site.bearing - heading! + 540) % 360) - 180;
     const x = Math.max(3, Math.min(97, 50 + delta / (fov / 2) * 50));
-    const y = 42;
+    const y = markerY;
     const offscreen = Math.abs(delta) > fov / 2;
     const edge = x < 18 ? ' edge-left' : x > 82 ? ' edge-right' : '';
     const focused = site.id === focusedSiteId;
@@ -253,7 +256,8 @@ function renderMarkers() {
     node.style.setProperty('--label-shift', `${labelPosition.shift}px`);
     node.setAttribute('aria-label', `${markerIdentity(site)}, ${site.licensee}, ${site.serviceName}, ${markerFrequency(site)}, ${Math.round(site.bearing)} degrees ${compassPoint(site.bearing)}, ${formatDistance(site.distance)}`);
     const cue = offscreen ? (delta > 0 ? 'TURN RIGHT' : 'TURN LEFT') : `${Math.round(site.bearing)}° ${compassPoint(site.bearing)}`;
-    const content = `<span class="marker-pin">${serviceIcon(site)}</span><span class="marker-card"><strong>${escapeHtml(markerIdentity(site))}</strong><span>${escapeHtml(site.service || site.serviceName)} · ${cue} · ${formatDistance(site.distance)}</span></span>`;
+    const frequency = markerFrequency(site);
+    const content = `<span class="marker-pin">${serviceIcon(site)}</span><span class="marker-card"><strong>${escapeHtml(markerIdentity(site))}</strong><span>${escapeHtml(site.licensee)}</span><span>${escapeHtml(site.serviceName)}</span><span>${frequency ? `${escapeHtml(frequency)} · ` : ''}${cue} · ${formatDistance(site.distance)}</span></span>`;
     if (node.dataset.content !== content) { node.innerHTML = content; node.dataset.content = content; }
   }
 }
@@ -614,4 +618,4 @@ const saved = localStorage.getItem('antennar.manual-origin');
 if (saved) try { const point=JSON.parse(saved) as {lat:number;lon:number}; if (Number.isFinite(point.lat)&&Number.isFinite(point.lon)) { origin={...point,label:'Manual origin · stored on this device'}; usingManualOrigin=true; $('origin-label').textContent='Using manual origin · on device'; $('gps-dot').classList.add('active'); } } catch { localStorage.removeItem('antennar.manual-origin'); }
 window.addEventListener('beforeunload', locationStop);
 void loadDataset();
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-labels-below-pins`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
+if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-label-details`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
