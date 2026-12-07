@@ -35,6 +35,9 @@ let cameraStream: MediaStream | null = null;
 let watchId: number | null = null;
 let usingManualOrigin = false;
 let nearbySites: Nearby[] = [];
+let visibleSiteCache: Nearby[] = [];
+let visibleSiteCacheSource: Nearby[] | null = null;
+let visibleSiteCacheKey = '';
 let focusedSiteId: string | null = null;
 let headingLastAt = 0;
 let compassInvalidTimer: number | null = null;
@@ -123,8 +126,13 @@ function inFrequencyFilter(site: Site) {
   return site.frequencies.some(inBand);
 }
 function visibleSites() {
-  return nearbySites.filter(s => (s.recordType !== 'asr-structure' || asrToggle.checked)
+  const key = `${serviceFilter.value}|${frequencyFilter.value}|${asrToggle.checked}`;
+  if (visibleSiteCacheSource === nearbySites && visibleSiteCacheKey === key) return visibleSiteCache;
+  visibleSiteCache = nearbySites.filter(s => (s.recordType !== 'asr-structure' || asrToggle.checked)
     && (serviceFilter.value === 'all' || s.service === serviceFilter.value) && inFrequencyFilter(s));
+  visibleSiteCacheSource = nearbySites;
+  visibleSiteCacheKey = key;
+  return visibleSiteCache;
 }
 function updateNearby() {
   const radius = Number(radiusInput.value);
@@ -142,7 +150,6 @@ function updateNearby() {
 function updateRelative() {
   nearbySites.forEach(site => site.relative = heading === null ? site.bearing : normalize(site.bearing - heading));
   renderMarkers();
-  if (field.classList.contains('radar-on')) renderRadar();
 }
 
 function renderSites() {
@@ -184,7 +191,7 @@ function renderMarkers() {
     // Keep a small edge buffer so sensor noise does not make a target appear
     // and disappear as the phone points near the camera's viewing limit.
     return focusedSiteId !== null || Math.abs(delta) <= fov / 2 + 7;
-  }).sort((a,b) => a.distance - b.distance);
+  });
   // Dense urban areas often have dozens of license records at the same bearing.
   // Show one readable representative per 12° sector; the list remains complete,
   // and selecting a row isolates that exact site in the camera view.
@@ -429,18 +436,17 @@ function onOrientation(event: Event) {
     // Keep a short circular median to reject isolated sensor spikes. Use a
     // fixed response time: adapting from the raw sample spread made magnetic
     // noise look like a deliberate turn and could either snap or lag badly.
-    headingSamples = headingSamples.filter(sample => now - sample.at <= 1000);
+    headingSamples = headingSamples.filter(sample => now - sample.at <= 350);
     headingSamples.push({degrees: normalize(degrees), at: now});
-    if (headingSamples.length > 9) headingSamples.shift();
+    if (headingSamples.length > 5) headingSamples.shift();
     const offsets = headingSamples.map(sample => ((sample.degrees - heading! + 540) % 360) - 180).sort((a,b) => a-b);
     const middle = Math.floor(offsets.length / 2);
     const targetDelta = offsets.length % 2 ? offsets[middle] : (offsets[middle - 1] + offsets[middle]) / 2;
     const elapsed = headingLastAt ? Math.min(1000, now - headingLastAt) : 50;
-    const smoothed = targetDelta * (1 - Math.exp(-elapsed / 700));
-    // Limit the displayed bearing's rate of change so a single bad compass
-    // sample cannot throw markers across the field. Normal aiming turns are
-    // comfortably below this cap.
-    const movement = Math.max(-elapsed * 0.06, Math.min(elapsed * 0.06, smoothed));
+    const smoothed = targetDelta * (1 - Math.exp(-elapsed / 160));
+    // Follow deliberate aiming turns quickly while the short median rejects
+    // isolated sensor spikes.
+    const movement = Math.max(-elapsed * 0.24, Math.min(elapsed * 0.24, smoothed));
     if (Math.abs(movement) < 0.35) { headingLastAt = now; orientationEvents++; return; }
     heading = normalize(heading + movement);
   }
@@ -609,4 +615,4 @@ const saved = localStorage.getItem('antennar.manual-origin');
 if (saved) try { const point=JSON.parse(saved) as {lat:number;lon:number}; if (Number.isFinite(point.lat)&&Number.isFinite(point.lon)) { origin={...point,label:'Manual origin · stored on this device'}; usingManualOrigin=true; $('origin-label').textContent='Using manual origin · on device'; $('gps-dot').classList.add('active'); } } catch { localStorage.removeItem('antennar.manual-origin'); }
 window.addEventListener('beforeunload', locationStop);
 void loadDataset();
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-heading-labels-stale`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
+if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-heading-labels-fast`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
