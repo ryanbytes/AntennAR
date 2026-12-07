@@ -104,6 +104,13 @@ function serviceIcon(site: Site) {
   };
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${glyphs[serviceKind(site)]}</svg>`;
 }
+function markerIdentity(site: Site) {
+  const name = site.siteName || site.callSign || site.licensee;
+  return name === site.callSign ? name : `${name} · ${site.callSign}`;
+}
+function markerFrequency(site: Site) {
+  return site.frequencies.slice(0, 2).map(frequency => `${frequency.toFixed(4)} MHz`).join(' / ');
+}
 function inFrequencyFilter(site: Site) {
   const filter = frequencyFilter.value;
   if (filter === 'all') return true;
@@ -210,9 +217,10 @@ function renderMarkers() {
     }
     node.dataset.site = site.id;
     node.className = `marker service-${kind}${site.confirmedSafeT ? ' confirmed' : ''}${offscreen ? ' offscreen' : ''}${edge}${focused ? ' focused' : ''}`;
-    node.style.left = `${x}%`; node.style.top = `${y}%`; node.setAttribute('aria-label', `${site.callSign}, ${Math.round(site.bearing)} degrees ${compassPoint(site.bearing)}, ${formatDistance(site.distance)}`);
+    node.style.left = `${x}%`; node.style.top = `${y}%`; node.setAttribute('aria-label', `${markerIdentity(site)}, ${site.licensee}, ${site.serviceName}, ${markerFrequency(site)}, ${Math.round(site.bearing)} degrees ${compassPoint(site.bearing)}, ${formatDistance(site.distance)}`);
     const cue = offscreen ? (delta > 0 ? 'TURN RIGHT' : 'TURN LEFT') : `${Math.round(site.bearing)}° ${compassPoint(site.bearing)}`;
-    const content = `<span class="marker-pin">${serviceIcon(site)}</span>${focused ? `<span class="marker-card"><strong>${escapeHtml(site.siteName || site.callSign)}</strong><span>${cue} · ${formatDistance(site.distance)}</span></span>` : ''}`;
+    const frequency = markerFrequency(site);
+    const content = `<span class="marker-pin">${serviceIcon(site)}</span>${focused ? `<span class="marker-card"><strong>${escapeHtml(markerIdentity(site))}</strong><span>${escapeHtml(site.licensee)} · ${escapeHtml(site.serviceName)}</span><span>${frequency ? `${escapeHtml(frequency)} · ` : ''}${cue} · ${formatDistance(site.distance)}</span></span>` : ''}`;
     if (node.dataset.content !== content) { node.innerHTML = content; node.dataset.content = content; }
   }
 }
