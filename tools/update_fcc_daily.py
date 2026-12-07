@@ -76,7 +76,6 @@ def apply_day(catalog: dict, catalog_path: Path, data_root: Path, transaction_da
     tile_size = float(catalog.get("tileSizeDegrees", 0.5))
     tiles_by_id = {tile["id"]: tile for tile in catalog.get("tiles", [])}
     changed_tile_sites: dict[str, list[dict]] = {}
-    known_services: set[str] = set()
     removed = 0
 
     # Read one compressed geographic cell at a time. The VPS keeps only the
@@ -89,7 +88,6 @@ def apply_day(catalog: dict, catalog_path: Path, data_root: Path, transaction_da
         kept = []
         tile_changed = False
         for site in old_sites:
-            known_services.add(site.get("service", ""))
             if site.get("systemId") in changes:
                 removed += 1
                 tile_changed = True
@@ -101,10 +99,6 @@ def apply_day(catalog: dict, catalog_path: Path, data_root: Path, transaction_da
     added = 0
     for license_sites in changes.values():
         for site in license_sites.values():
-            # Keep the same selected ULS scope as the complete archives. A
-            # newly-seen radio service waits for the next complete rebuild.
-            if site.get("service") not in known_services:
-                continue
             target_tile = tile_id(site, tile_size)
             changed_tile_sites.setdefault(target_tile, []).append(site)
             added += 1
