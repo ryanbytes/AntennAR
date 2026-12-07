@@ -3,8 +3,8 @@ import './style.css';
 type Site = {
   id: string; country: string; systemId: string; callSign: string; licensee: string; service: string;
   serviceName: string; state: string; city: string; siteName: string;
-  lat: number; lon: number; frequencies: number[]; confirmedSafeT?: boolean;
-  safeTLabel?: string; safeTSource?: string; recordUrl?: string; recordType?: string;
+  lat: number; lon: number; frequencies: number[];
+  recordUrl?: string; recordType?: string;
   registrationNumber?: string; statusCode?: string; statusName?: string; heightMeters?: number | null;
 };
 type Dataset = { schemaVersion: number; country: string; source: string; sourceUrl?: string; attribution?: string; sourceDate: string; importedAt: string; scope: string; services: Record<string,string>; siteCount: number; sites: Site[] };
@@ -155,7 +155,7 @@ function renderSites() {
     return;
   }
   const ordered = [...items].sort((a,b) => sortNearest ? a.distance - b.distance : a.bearing - b.bearing);
-  list.innerHTML = ordered.map(site => `<button class="site-card${site.id === focusedSiteId ? ' selected' : ''}" data-site="${escapeHtml(site.id)}" aria-pressed="${site.id === focusedSiteId}" title="Show only this site in the field view"><span class="site-direction">${compassPoint(site.bearing)}</span><span class="site-main"><span class="site-title"><strong>${escapeHtml(site.siteName || site.licensee || site.callSign)}</strong>${site.recordType === 'asr-structure' ? '<span class="badge structure-badge">FCC STRUCTURE</span>' : site.confirmedSafeT ? '<span class="badge confirmed">SAFE-T</span>' : isPublicSafety(site) ? '<span class="badge">PUBLIC SAFETY</span>' : '<span class="badge">ACTIVE LICENSE</span>'}</span><span class="site-meta">${escapeHtml(site.callSign)} · ${escapeHtml(site.licensee || site.statusName || '')} · ${escapeHtml(site.serviceName)} · ${site.state || site.country}</span></span><span class="site-distance">${formatDistance(site.distance)}<small>${Math.round(site.bearing)}° ${compassPoint(site.bearing)}</small></span></button>`).join('');
+  list.innerHTML = ordered.map(site => `<button class="site-card${site.id === focusedSiteId ? ' selected' : ''}" data-site="${escapeHtml(site.id)}" aria-pressed="${site.id === focusedSiteId}" title="Show only this site in the field view"><span class="site-direction">${compassPoint(site.bearing)}</span><span class="site-main"><span class="site-title"><strong>${escapeHtml(site.siteName || site.licensee || site.callSign)}</strong>${site.recordType === 'asr-structure' ? '<span class="badge structure-badge">FCC STRUCTURE</span>' : isPublicSafety(site) ? '<span class="badge">PUBLIC SAFETY</span>' : '<span class="badge">ACTIVE LICENSE</span>'}</span><span class="site-meta">${escapeHtml(site.callSign)} · ${escapeHtml(site.licensee || site.statusName || '')} · ${escapeHtml(site.serviceName)} · ${site.state || site.country}</span></span><span class="site-distance">${formatDistance(site.distance)}<small>${Math.round(site.bearing)}° ${compassPoint(site.bearing)}</small></span></button>`).join('');
   list.querySelectorAll<HTMLButtonElement>('.site-card').forEach(button => button.addEventListener('click', () => {
     focusedSiteId = focusedSiteId === button.dataset.site ? null : button.dataset.site || null;
     renderSites(); renderMarkers();
@@ -217,7 +217,7 @@ function renderMarkers() {
       markerNodes.set(site.id, node); markers.append(node);
     }
     node.dataset.site = site.id;
-    node.className = `marker service-${kind}${site.confirmedSafeT ? ' confirmed' : ''}${offscreen ? ' offscreen' : ''}${edge}${focused ? ' focused' : ''}`;
+    node.className = `marker service-${kind}${offscreen ? ' offscreen' : ''}${edge}${focused ? ' focused' : ''}`;
     node.style.left = `${x}%`; node.style.top = `${y}%`; node.setAttribute('aria-label', `${markerIdentity(site)}, ${site.licensee}, ${site.serviceName}, ${markerFrequency(site)}, ${Math.round(site.bearing)} degrees ${compassPoint(site.bearing)}, ${formatDistance(site.distance)}`);
     const cue = offscreen ? (delta > 0 ? 'TURN RIGHT' : 'TURN LEFT') : `${Math.round(site.bearing)}° ${compassPoint(site.bearing)}`;
     const frequency = markerFrequency(site);
@@ -230,7 +230,7 @@ function renderRadar() {
   const max = Number(radiusInput.value);
   for (const site of visibleSites().filter(item => focusedSiteId === null || item.id === focusedSiteId).slice(0, focusedSiteId ? 1 : 40)) {
     const distance = Math.min(0.46, site.distance / max * 0.46), angle = site.bearing * Math.PI / 180;
-    const dot = document.createElement('i'); dot.className = `radar-dot${site.confirmedSafeT ? ' confirmed' : ''}`;
+    const dot = document.createElement('i'); dot.className = 'radar-dot';
     dot.style.left = `${50 + Math.sin(angle) * distance * 100}%`; dot.style.top = `${50 - Math.cos(angle) * distance * 100}%`; dot.title = `${site.callSign} ${Math.round(site.bearing)}°`;
     radarPoints.append(dot);
   }
@@ -241,7 +241,7 @@ function showSite(id: string) {
   const licenseLink = site.recordUrl || `https://wireless2.fcc.gov/UlsApp/UlsSearch/license.jsp?licKey=${encodeURIComponent(site.systemId)}`;
   const isStructure = site.recordType === 'asr-structure';
   const value = isStructure ? (site.heightMeters ? `${site.heightMeters.toFixed(1)} m above ground` : 'Not listed') : site.frequencies.length ? `${site.frequencies.slice(0,8).map(f => `${f.toFixed(4)} MHz`).join(', ')}${site.frequencies.length > 8 ? ` +${site.frequencies.length-8} more` : ''}` : 'Not available in this source record';
-  $('site-detail').innerHTML = `<div class="detail-grid"><div class="detail-item"><small>DIRECTION</small><span>${Math.round(site.bearing)}° ${compassPoint(site.bearing)}</span></div><div class="detail-item"><small>DISTANCE</small><span>${formatDistance(site.distance)}</span></div><div class="detail-item"><small>${isStructure ? 'REGISTRANT' : 'LICENSEE'}</small><span>${escapeHtml(site.licensee || 'Not listed')}</span></div><div class="detail-item"><small>${isStructure ? 'REGISTRATION STATUS' : 'RADIO SERVICE'}</small><span>${escapeHtml(isStructure ? (site.statusName || '') : `${site.serviceName} (${site.service}) · United States`)}</span></div><div class="detail-item"><small>${isStructure ? 'STRUCTURE HEIGHT' : 'AUTHORIZED FREQUENCIES'}</small><span>${escapeHtml(value)}</span></div><div class="detail-item"><small>${isStructure ? 'FCC ASR NUMBER' : 'SITE'}</small><span>${escapeHtml(isStructure ? (site.registrationNumber || '') : ([site.siteName,site.city,site.state].filter(Boolean).join(' · ') || 'Licensed site location'))}</span></div></div><p class="notice">${isStructure ? 'FCC ASR identifies a registered antenna structure. It does not establish which radio systems are installed there or whether any transmitter is on air.' : site.confirmedSafeT ? `Confirmed SAFE-T reference: ${escapeHtml(site.safeTLabel || 'reviewed match')}.` : isPublicSafety(site) ? 'Active FCC public-safety license. This is not by itself a confirmed SAFE-T site or proof of a transmitter on air.' : 'Active FCC license record with transmitter/location details available from the source. A license does not prove a transmitter is on air or that a radio path is clear.'} The marker shows azimuth and distance only, not tower visibility or line of sight.</p><p class="detail-actions"><a href="${escapeHtml(licenseLink)}" target="_blank" rel="noopener">Open FCC ${isStructure ? 'ASR' : 'ULS'} record ↗</a>${site.confirmedSafeT && site.safeTSource ? `<a href="${escapeHtml(site.safeTSource)}" target="_blank" rel="noopener">SAFE-T reference ↗</a>` : ''}</p>`;
+  $('site-detail').innerHTML = `<div class="detail-grid"><div class="detail-item"><small>DIRECTION</small><span>${Math.round(site.bearing)}° ${compassPoint(site.bearing)}</span></div><div class="detail-item"><small>DISTANCE</small><span>${formatDistance(site.distance)}</span></div><div class="detail-item"><small>${isStructure ? 'REGISTRANT' : 'LICENSEE'}</small><span>${escapeHtml(site.licensee || 'Not listed')}</span></div><div class="detail-item"><small>${isStructure ? 'REGISTRATION STATUS' : 'RADIO SERVICE'}</small><span>${escapeHtml(isStructure ? (site.statusName || '') : `${site.serviceName} (${site.service}) · United States`)}</span></div><div class="detail-item"><small>${isStructure ? 'STRUCTURE HEIGHT' : 'AUTHORIZED FREQUENCIES'}</small><span>${escapeHtml(value)}</span></div><div class="detail-item"><small>${isStructure ? 'FCC ASR NUMBER' : 'SITE'}</small><span>${escapeHtml(isStructure ? (site.registrationNumber || '') : ([site.siteName,site.city,site.state].filter(Boolean).join(' · ') || 'Licensed site location'))}</span></div></div><p class="notice">${isStructure ? 'FCC ASR identifies a registered antenna structure. It does not establish which radio systems are installed there or whether any transmitter is on air.' : isPublicSafety(site) ? 'Active FCC public-safety license. This is not by itself a confirmed site of a particular radio system or proof of a transmitter on air.' : 'Active FCC license record with transmitter/location details available from the source. A license does not prove a transmitter is on air or that a radio path is clear.'} The marker shows azimuth and distance only, not tower visibility or line of sight.</p><p class="detail-actions"><a href="${escapeHtml(licenseLink)}" target="_blank" rel="noopener">Open FCC ${isStructure ? 'ASR' : 'ULS'} record ↗</a></p>`;
   ($('site-dialog') as HTMLDialogElement).showModal();
 }
 
@@ -265,6 +265,7 @@ async function startField() {
 }
 function requestLocation() {
   if (!navigator.geolocation) { $('origin-label').textContent = 'Location unavailable'; return; }
+  $('origin-label').textContent = 'Finding location…';
   if (watchId !== null) navigator.geolocation.clearWatch(watchId);
   watchId = navigator.geolocation.watchPosition(position => {
     const now = Date.now();
@@ -561,4 +562,4 @@ const saved = localStorage.getItem('antennar.manual-origin');
 if (saved) try { const point=JSON.parse(saved) as {lat:number;lon:number}; if (Number.isFinite(point.lat)&&Number.isFinite(point.lon)) { origin={...point,label:'Manual origin · stored on this device'}; usingManualOrigin=true; $('origin-label').textContent='Using manual origin · on device'; $('gps-dot').classList.add('active'); } } catch { localStorage.removeItem('antennar.manual-origin'); }
 window.addEventListener('beforeunload', locationStop);
 void loadDataset();
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261124-safe-t-only1`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
+if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-fcc-layers2`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
