@@ -283,11 +283,12 @@ function requestLocation() {
     };
     if (origin && !usingManualOrigin) {
       const displacement = distanceBetween(origin, next) * 1609.344;
-      if (displacement < (reportedSpeed > 2 ? 0.35 : 0.6)) return;
       const accuracy = median(locationSamples.map(sample => sample.accuracy));
+      const movementThreshold = reportedSpeed > 2 ? Math.max(0.75, accuracy * 0.15) : 0.6;
+      if (displacement < movementThreshold) return;
       const first = locationSamples[0], last = locationSamples[locationSamples.length - 1];
       const sampleSpeed = distanceBetween(first, last) * 1609.344 / Math.max(1, (last.at - first.at) / 1000);
-      const weight = reportedSpeed > 2 ? 0.98 : sampleSpeed > 0.8 ? 0.45 : displacement > accuracy * 2 ? 0.5 : 0.1;
+      const weight = reportedSpeed > 2 ? 0.8 : sampleSpeed > 0.8 ? 0.45 : displacement > accuracy * 2 ? 0.5 : 0.1;
       next.lat = origin.lat + (next.lat - origin.lat) * weight;
       next.lon = origin.lon + (next.lon - origin.lon) * weight;
     }
@@ -316,7 +317,8 @@ function applyGpsCourse(degrees: number, now: number) {
     const offsets = gpsHeadingSamples.map(sample => ((sample.degrees - heading! + 540) % 360) - 180).sort((a,b) => a-b);
     const middle = Math.floor(offsets.length / 2);
     const targetDelta = offsets.length % 2 ? offsets[middle] : (offsets[middle - 1] + offsets[middle]) / 2;
-    heading = normalize(heading + targetDelta * 0.65);
+    if (Math.abs(targetDelta) < 1.2) return;
+    heading = normalize(heading + targetDelta * 0.85);
   }
   headingSource = 'gps';
   $('heading').textContent = `${String(Math.round(heading)).padStart(3,'0')}°`;
