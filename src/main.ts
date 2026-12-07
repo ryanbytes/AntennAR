@@ -129,6 +129,7 @@ function updateNearby() {
   const radius = Number(radiusInput.value);
   $('radius-value').textContent = `${radius} mi`;
   $('radius-chip').textContent = `${radius} mi radius`;
+  if (!field.classList.contains('started')) field.classList.toggle('radar-on', Boolean(origin && dataset));
   if (!origin || !dataset) { nearbySites = []; renderSites(); return; }
   nearbySites = dataset.sites.map(site => ({ ...site, distance: distanceBetween(origin!, site), bearing: bearingBetween(origin!, site), relative: 0 }))
     .filter(site => site.distance <= radius)
@@ -552,7 +553,10 @@ function locationStop() {
   cameraStream?.getTracks().forEach(track => track.stop()); cameraStream = null; video.srcObject = null;
   window.removeEventListener(orientationEventType, onOrientation as EventListener, true);
   field.classList.remove('started','camera-on'); $('start-label').textContent='Start field view'; $('start-button').querySelector('.start-icon')!.textContent='▶'; $('view-mode').textContent='RADAR VIEW';
-  heading = null; headingSource = null; gpsHeadingSamples = []; reportedSpeed = 0; headingLastAt = 0; headingSamples = []; orientationEvents = 0; $('heading').textContent='—'; $('cardinal').textContent='HEADING'; field.classList.remove('radar-on'); renderMarkers(); renderRadar();
+  heading = null; headingSource = null; gpsHeadingSamples = []; reportedSpeed = 0; headingLastAt = 0; headingSamples = []; orientationEvents = 0; $('heading').textContent='—'; $('cardinal').textContent='HEADING';
+  // Keep the last locally calculated nearby-site radar visible after sensors
+  // stop. Camera/location access remains stopped; this is a static cached view.
+  field.classList.toggle('radar-on', Boolean(origin && dataset)); renderMarkers(); renderRadar();
   renderAzimuthGuide();
 }
 $('save-origin').addEventListener('click', () => saveManualOrigin(($('manual-lat') as HTMLInputElement).value, ($('manual-lon') as HTMLInputElement).value));
