@@ -155,7 +155,7 @@ def read_archive(name: str, states: set[str], data: bytes, matches: dict[tuple[s
     return sites, source_timestamp(zf), changed_ids
 
 
-def prune_old_tiles(output_dir: Path, catalog_path: Path, keep_days: int = 14) -> None:
+def prune_old_tiles(output_dir: Path, catalog_path: Path, keep_days: int = 3) -> None:
     """Remove unreferenced versioned tiles only after a new catalog is live."""
     try:
         catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
