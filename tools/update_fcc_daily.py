@@ -19,10 +19,10 @@ from import_fcc import BASE, SERVICE_NAMES, prune_old_tiles, read_archive
 DAILY_BASE = BASE.rsplit("/", 2)[0] + "/daily/"
 # Daily-file service groups corresponding to the FCC complete-license
 # archives included by import_fcc.py.
-DAILY_GROUPS = ("ac", "am", "cg", "cl", "fc", "gm", "lb", "lc", "lp", "mi", "mk", "mw", "pg", "sh")
+DAILY_GROUPS = ("ac", "am", "cg", "cl", "fc", "gm", "lb", "lc", "lp", "mi", "mk", "mw", "pg", "rb", "sh")
 ALL_STATES = set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC AS GU MP PR VI".split())
 INDEX_ROW = re.compile(
-    r'<a href="(l_(?:ac|am|cg|cl|fc|gm|lb|lc|lp|mi|mk|mw|pg|sh)_(?:mon|tue|wed|thu|fri|sat|sun)\.zip)">[^<]+</a>\s+'
+    r'<a href="(l_(?:ac|am|cg|cl|fc|gm|lb|lc|lp|mi|mk|mw|pg|rb|sh)_(?:mon|tue|wed|thu|fri|sat|sun)\.zip)">[^<]+</a>\s+'
     r'(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\s+(\d+)', re.IGNORECASE)
 
 
