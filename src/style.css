@@ -40,3 +40,4 @@ html,body{width:100%;min-width:0;overflow-x:hidden}
 .marker.focused{z-index:5}
 .marker{transition:left 180ms ease-out}
 .scope-pill{display:inline-flex;align-items:center;min-height:31px;padding:0 10px;border:1px solid #78643a;border-radius:9px;background:#282317;color:#f4d589;font:9px var(--mono);letter-spacing:.04em}
+.layer-toggle{display:flex;align-items:center;gap:7px;min-height:36px;padding:0 9px;border:1px solid #344546;border-radius:9px;color:#b7c6c0;font-size:11px;white-space:nowrap}.layer-toggle input{width:17px;height:17px;accent-color:#8ee3be}.marker.service-structure .marker-pin{color:#f3d48e;border-color:#987d46;box-shadow:0 0 0 4px #f3d48e22,0 3px 12px #0008}.structure-badge{border-color:#8d7845!important;color:#f3d48e!important}
