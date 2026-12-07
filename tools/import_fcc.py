@@ -51,7 +51,9 @@ SERVICE_NAMES = {
 
 
 def get(args_url: str) -> bytes:
-    request = urllib.request.Request(args_url, headers={"User-Agent": "AntennAR-data-import/1.0"})
+    # FCC's public file host returns 403 for custom and browser User-Agent
+    # strings. Keep urllib's default client identifier for these public files.
+    request = urllib.request.Request(args_url)
     with urllib.request.urlopen(request, timeout=180) as response:
         body = response.read()
     if not zipfile.is_zipfile(BytesIO(body)):
