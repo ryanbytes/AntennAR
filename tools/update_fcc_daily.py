@@ -62,7 +62,7 @@ def apply_day(catalog: dict, catalog_path: Path, data_root: Path, transaction_da
         if metadata is None or metadata[0] != publication_day:
             raise RuntimeError(f"FCC has not published current {filename} yet; keeping the existing snapshot")
         payload = get(DAILY_BASE + filename)
-        active_sites, _, changed_ids = read_archive(filename, ALL_STATES, payload, {}, require_active=False)
+        active_sites, _, changed_ids = read_archive(filename, ALL_STATES, payload, require_active=False)
         sites_by_license: dict[str, dict[str, dict]] = {}
         for site in active_sites:
             sites_by_license.setdefault(site["systemId"], {})[site["id"]] = site
