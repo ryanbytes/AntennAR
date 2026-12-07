@@ -99,13 +99,17 @@ def load_safe_t_matches(path: Path | None) -> dict[tuple[str, str], dict]:
     return matches
 
 
-def read_archive(name: str, states: set[str], data: bytes, matches: dict[tuple[str, str], dict]) -> tuple[list[dict], datetime]:
+def read_archive(name: str, states: set[str], data: bytes, matches: dict[tuple[str, str], dict], *, require_active: bool = True) -> tuple[list[dict], datetime, set[str]]:
     zf = zipfile.ZipFile(BytesIO(data))
     licenses: dict[str, dict] = {}
+    changed_ids: set[str] = set()
     for row in records(zf, "hd"):
-        if len(row) > 6 and row[0] == "HD" and row[5].strip().upper() == "A":
-            licenses[row[1].strip()] = {"systemId": row[1].strip(), "callSign": row[4].strip(), "service": row[6].strip().upper()}
-    if not licenses:
+        if len(row) > 6 and row[0] == "HD":
+            system_id = row[1].strip()
+            changed_ids.add(system_id)
+            if row[5].strip().upper() == "A":
+                licenses[system_id] = {"systemId": system_id, "callSign": row[4].strip(), "service": row[6].strip().upper()}
+    if require_active and not licenses:
         raise RuntimeError(f"No Active HD license records in {name}; refusing to publish incomplete output")
     licensees: dict[str, str] = {}
     for row in records(zf, "en"):
@@ -146,7 +150,34 @@ def read_archive(name: str, states: set[str], data: bytes, matches: dict[tuple[s
             "recordUrl": f"https://wireless2.fcc.gov/UlsApp/UlsSearch/license.jsp?licKey={uid}",
             **({"confirmedSafeT": True, "safeTLabel": match.get("label", "Reviewed SAFE-T match"), "safeTSource": match["sourceUrl"]} if match else {}),
         })
-    return sites, source_timestamp(zf)
+    return sites, source_timestamp(zf), changed_ids
+
+
+def prune_old_tiles(output_dir: Path, catalog_path: Path, keep_days: int = 14) -> None:
+    """Remove unreferenced versioned tiles only after a new catalog is live."""
+    try:
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    static_root = output_dir.parent.parent
+    referenced: set[Path] = set()
+    for tile in catalog.get("tiles", []):
+        relative = Path(str(tile.get("path", "")))
+        if relative.parts[:2] == ("data", "fcc") and not relative.is_absolute():
+            referenced.add(static_root / relative)
+    cutoff = datetime.now(timezone.utc).timestamp() - keep_days * 86400
+    for path in output_dir.rglob("*.json"):
+        if path in referenced:
+            continue
+        try:
+            if path.stat().st_mtime >= cutoff:
+                continue
+            path.unlink(missing_ok=True)
+            path.with_suffix(".json.gz").unlink(missing_ok=True)
+            try: path.parent.rmdir()
+            except OSError: pass
+        except OSError as exc:
+            print(f"Could not prune old tile {path}: {exc}", file=sys.stderr)
 
 
 def main() -> None:
@@ -170,7 +201,7 @@ def main() -> None:
         data = local_archive.read_bytes() if local_archive and local_archive.is_file() else get(BASE + f"l_{archive}.zip")
         if not zipfile.is_zipfile(BytesIO(data)):
             raise RuntimeError(f"FCC input was not a ZIP archive: {local_archive or archive}")
-        sites, stamp = read_archive(archive, states, data, matches)
+        sites, stamp, _ = read_archive(archive, states, data, matches)
         all_sites.extend(sites); source_date = max(source_date, stamp)
         print(f"{archive}: {len(sites):,} active locations", file=sys.stderr)
     # Site records can be duplicated between archive groups; one service's record wins.
@@ -183,23 +214,9 @@ def main() -> None:
     if args.spatial_tiles:
         output_dir = args.output.parent / "fcc"
         catalog_path = args.output.parent / "fcc-catalog.json"
-        if catalog_path.is_file():
-            try:
-                old_catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-                for old_tile in old_catalog.get("tiles", []):
-                    relative = Path(old_tile.get("path", ""))
-                    if relative.parts[:2] != ("data", "fcc") or relative.is_absolute():
-                        continue
-                    old_path = args.output.parent.parent / relative
-                    old_path.unlink(missing_ok=True)
-                    old_path.with_suffix(".json.gz").unlink(missing_ok=True)
-                    try: old_path.parent.rmdir()
-                    except OSError: pass
-            except (OSError, ValueError, TypeError):
-                print(f"Could not prune prior FCC tile snapshot from {catalog_path}; keeping existing files", file=sys.stderr)
         output_dir.mkdir(parents=True, exist_ok=True)
         tile_size = 0.5
-        version = f"{shared['sourceDate']}-{shared['importedAt']}"
+        version = f"{shared['sourceDate']}-{shared['importedAt']}-{datetime.now(timezone.utc):%H%M%S}"
         version_dir = output_dir / version
         version_dir.mkdir(parents=True, exist_ok=True)
         grouped: dict[tuple[int, int], list[dict]] = {}
@@ -219,8 +236,14 @@ def main() -> None:
             path.with_suffix(".json.gz").write_bytes(compressed)
             catalog["tiles"].append({"id": tile_id, "path": f"data/fcc/{version}/{tile_id}.json", "siteCount": len(ordered), "bytes": len(encoded), "transferBytes": len(compressed)})
         catalog_bytes = (json.dumps(catalog, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-        catalog_path.write_bytes(catalog_bytes)
-        catalog_path.with_suffix(".json.gz").write_bytes(gzip.compress(catalog_bytes, compresslevel=9, mtime=0))
+        catalog_gz = catalog_path.with_suffix(".json.gz")
+        catalog_gz_tmp = catalog_gz.with_suffix(catalog_gz.suffix + ".tmp")
+        catalog_tmp = catalog_path.with_suffix(catalog_path.suffix + ".tmp")
+        catalog_gz_tmp.write_bytes(gzip.compress(catalog_bytes, compresslevel=9, mtime=0))
+        catalog_tmp.write_bytes(catalog_bytes)
+        catalog_gz_tmp.replace(catalog_gz)
+        catalog_tmp.replace(catalog_path)
+        prune_old_tiles(output_dir, catalog_path)
         print(f"Wrote {catalog_path} · {catalog['tileCount']:,} populated tiles · {catalog['siteCount']:,} mapped active locations · {sum(t['transferBytes'] for t in catalog['tiles']):,} bytes compressed · source {catalog['sourceDate']}", file=sys.stderr)
     else:
         payload = {**shared, "scope": f"{','.join(sorted(states))} · {len(archives)} FCC archive groups", "siteCount": len(compact),
