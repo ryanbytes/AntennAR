@@ -15,8 +15,9 @@ from io import BytesIO
 from pathlib import Path
 
 BASE = "https://data.fcc.gov/download/pub/uls/complete/"
-# These are FCC public-access complete-license archive groups, not radio-service codes.
-ARCHIVES = ["aircr", "amat", "cell", "coast", "gmrs", "LMbcast", "LMpriv", "micro", "paging", "ship"]
+# FCC complete-license archive groups, not radio-service codes. Keep all current
+# ULS groups here; archives without mapped LO point locations add no map tiles.
+ARCHIVES = ["aircr", "amat", "cell", "coast", "frc", "gmrs", "LMbcast", "LMcomm", "LMpriv", "market", "mdsitfs", "micro", "paging", "ship"]
 SERVICE_NAMES = {
     "AC": "Aircraft", "HA": "Amateur", "HV": "Amateur vanity", "BR": "Broadband Radio Service",
     "ED": "Educational Broadband Service", "MD": "Multipoint Distribution Service", "VX": "Instructional Television Fixed Service",
@@ -225,7 +226,7 @@ def main() -> None:
         for site in compact.values():
             key = (math.floor(site["lat"] / tile_size), math.floor(site["lon"] / tile_size))
             grouped.setdefault(key, []).append(site)
-        catalog = {**shared, "scope": f"FCC ULS mapped sites · {len(archives)} site-oriented archive groups", "version": version,
+        catalog = {**shared, "scope": f"FCC ULS mapped sites · {len(archives)} license archive groups with point-location filtering", "version": version,
                    "tileSizeDegrees": tile_size, "services": {code: name for code, name in SERVICE_NAMES.items()}, "siteCount": len(compact), "tileCount": len(grouped), "tiles": []}
         for (lat_index, lon_index), tile_sites in sorted(grouped.items()):
             tile_id = f"{lat_index}_{lon_index}"
