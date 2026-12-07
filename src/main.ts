@@ -37,6 +37,7 @@ let usingManualOrigin = false;
 let nearbySites: Nearby[] = [];
 let focusedSiteId: string | null = null;
 let headingLastAt = 0;
+let compassInvalidTimer: number | null = null;
 let headingSamples: { degrees: number; at: number }[] = [];
 let orientationEventType: 'deviceorientation' | 'deviceorientationabsolute' = 'deviceorientation';
 let locationSamples: { lat: number; lon: number; accuracy: number; at: number }[] = [];
@@ -406,7 +407,19 @@ function onOrientation(event: Event) {
   else if (!appleCompassUnreliable && e.absolute && typeof e.alpha === 'number' && typeof e.beta === 'number' && typeof e.gamma === 'number') {
     degrees = cameraAzimuth(e.alpha, e.beta, e.gamma);
   }
-  if (degrees === null) return;
+  if (degrees === null) {
+    if (headingSource === 'compass' && compassInvalidTimer === null) {
+      compassInvalidTimer = window.setTimeout(() => {
+        compassInvalidTimer = null;
+        if (headingSource === 'compass' && field.classList.contains('started')) {
+          headingSource = null;
+          showHeadingHelp('Compass heading became unreliable. Move away from magnetic interference, recalibrate, or use radar bearings relative to north.');
+        }
+      }, 1800);
+    }
+    return;
+  }
+  if (compassInvalidTimer !== null) { window.clearTimeout(compassInvalidTimer); compassInvalidTimer = null; }
   const now = Date.now();
   if (now - headingLastAt < 100) return;
   if (heading === null) {
@@ -439,7 +452,7 @@ function onOrientation(event: Event) {
   updateRelative();
 }
 function showHeadingHelp(message: string) {
-  heading = null; $('heading').textContent = '—'; $('cardinal').textContent = 'NO HEADING';
+  heading = null; headingSource = null; $('heading').textContent = '—'; $('cardinal').textContent = 'NO HEADING';
   renderAzimuthGuide();
   field.classList.remove('camera-on'); field.classList.add('radar-on'); $('view-mode').textContent = 'RADAR VIEW';
   $('sensor-warning').textContent = message; $('sensor-warning').classList.remove('hidden'); updateNearby();
@@ -578,6 +591,7 @@ $('origin-edit').addEventListener('click', () => ($('origin-dialog') as HTMLDial
 $('start-button').addEventListener('click', () => { if (field.classList.contains('started')) { locationStop(); } else void startField(); });
 $('focused-target').addEventListener('click', () => { focusedSiteId = null; renderSites(); renderMarkers(); });
 function locationStop() {
+  if (compassInvalidTimer !== null) { window.clearTimeout(compassInvalidTimer); compassInvalidTimer = null; }
   if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null;
   cameraStream?.getTracks().forEach(track => track.stop()); cameraStream = null; video.srcObject = null;
   window.removeEventListener(orientationEventType, onOrientation as EventListener, true);
@@ -595,4 +609,4 @@ const saved = localStorage.getItem('antennar.manual-origin');
 if (saved) try { const point=JSON.parse(saved) as {lat:number;lon:number}; if (Number.isFinite(point.lat)&&Number.isFinite(point.lon)) { origin={...point,label:'Manual origin · stored on this device'}; usingManualOrigin=true; $('origin-label').textContent='Using manual origin · on device'; $('gps-dot').classList.add('active'); } } catch { localStorage.removeItem('antennar.manual-origin'); }
 window.addEventListener('beforeunload', locationStop);
 void loadDataset();
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-heading-labels`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
+if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-heading-labels-stale`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
