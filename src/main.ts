@@ -211,7 +211,7 @@ function renderMarkers() {
   const fieldWidth = field.clientWidth;
   const labelWidth = Math.min(190, window.innerWidth * 0.58);
   const rowEnds: number[] = [];
-  const labelLayout = new Map<string, { row: number; shift: number }>();
+  const labelLayout = new Map<string, { row: number; shift: number; side: 'above' | 'below'; offset: number }>();
   for (const site of [...onscreen].sort((a, b) => {
     const aDelta = ((a.bearing - heading! + 540) % 360) - 180;
     const bDelta = ((b.bearing - heading! + 540) % 360) - 180;
@@ -225,11 +225,16 @@ function renderMarkers() {
     let row = rowEnds.findIndex(end => left >= end + 5);
     if (row < 0) row = rowEnds.length;
     rowEnds[row] = right;
-    labelLayout.set(site.id, {row, shift: labelCenter - pinX});
+    labelLayout.set(site.id, {row, shift: labelCenter - pinX, side: row % 2 ? 'above' : 'below', offset: Math.floor(row / 2) * 64});
   }
-  const lastLabelRow = Math.max(0, ...[...labelLayout.values()].map(label => label.row));
-  const markerY = Math.min(42, Math.max(18,
-    (field.clientHeight - 30 - (lastLabelRow * 64 + 60) - 27) / field.clientHeight * 100));
+  const labels = [...labelLayout.values()];
+  const highestLabelOffset = Math.max(0, ...labels.filter(label => label.side === 'above').map(label => label.offset));
+  const lowestLabelOffset = Math.max(0, ...labels.filter(label => label.side === 'below').map(label => label.offset));
+  const fieldHeight = field.clientHeight;
+  const minPinY = 24 + 27 + 60 + highestLabelOffset;
+  const maxPinY = fieldHeight - 30 - 27 - 60 - lowestLabelOffset;
+  const markerY = Math.max(18, Math.min(82,
+    Math.max(minPinY, Math.min(fieldHeight * 0.42, maxPinY)) / fieldHeight * 100));
   for (const site of onscreen) {
     const delta = ((site.bearing - heading! + 540) % 360) - 180;
     const x = Math.max(3, Math.min(97, 50 + delta / (fov / 2) * 50));
@@ -249,11 +254,15 @@ function renderMarkers() {
       markerNodes.set(site.id, node); markers.append(node);
     }
     node.dataset.site = site.id;
-    node.className = `marker service-${kind}${offscreen ? ' offscreen' : ''}${edge}${focused ? ' focused' : ''}`;
     const labelPosition = labelLayout.get(site.id)!;
+    node.className = `marker service-${kind} label-${labelPosition.side}${offscreen ? ' offscreen' : ''}${edge}${focused ? ' focused' : ''}`;
     node.style.left = `${x}%`; node.style.top = `${y}%`;
-    node.style.setProperty('--label-row', `${labelPosition.row}`);
+    node.style.setProperty('--label-offset', `${labelPosition.offset}px`);
     node.style.setProperty('--label-shift', `${labelPosition.shift}px`);
+    const leaderY = 6 + labelPosition.offset;
+    const leaderAngle = Math.atan2(labelPosition.side === 'above' ? -leaderY : leaderY, labelPosition.shift) * 180 / Math.PI;
+    node.style.setProperty('--leader-length', `${Math.hypot(labelPosition.shift, leaderY)}px`);
+    node.style.setProperty('--leader-angle', `${leaderAngle}deg`);
     node.setAttribute('aria-label', `${markerIdentity(site)}, ${site.licensee}, ${site.serviceName}, ${markerFrequency(site)}, ${Math.round(site.bearing)} degrees ${compassPoint(site.bearing)}, ${formatDistance(site.distance)}`);
     const cue = offscreen ? (delta > 0 ? 'TURN RIGHT' : 'TURN LEFT') : `${Math.round(site.bearing)}° ${compassPoint(site.bearing)}`;
     const frequency = markerFrequency(site);
@@ -618,4 +627,4 @@ const saved = localStorage.getItem('antennar.manual-origin');
 if (saved) try { const point=JSON.parse(saved) as {lat:number;lon:number}; if (Number.isFinite(point.lat)&&Number.isFinite(point.lon)) { origin={...point,label:'Manual origin · stored on this device'}; usingManualOrigin=true; $('origin-label').textContent='Using manual origin · on device'; $('gps-dot').classList.add('active'); } } catch { localStorage.removeItem('antennar.manual-origin'); }
 window.addEventListener('beforeunload', locationStop);
 void loadDataset();
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-label-details`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
+if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-label-leaders`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
