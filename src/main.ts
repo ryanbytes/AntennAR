@@ -4,11 +4,12 @@ type Site = {
   id: string; country: string; systemId: string; callSign: string; licensee: string; service: string;
   serviceName: string; state: string; city: string; siteName: string;
   lat: number; lon: number; frequencies: number[]; confirmedSafeT?: boolean;
-  safeTLabel?: string; safeTSource?: string; recordUrl?: string;
+  safeTLabel?: string; safeTSource?: string; recordUrl?: string; recordType?: string;
+  registrationNumber?: string; statusCode?: string; statusName?: string; heightMeters?: number | null;
 };
 type Dataset = { schemaVersion: number; country: string; source: string; sourceUrl?: string; attribution?: string; sourceDate: string; importedAt: string; scope: string; services: Record<string,string>; siteCount: number; sites: Site[] };
-type TileInfo = { id: string; path: string; siteCount: number; bytes: number; transferBytes: number };
-type TileCatalog = { schemaVersion: number; sourceDate: string; importedAt: string; version: string; tileSizeDegrees: number; tileCount: number; siteCount: number; services: Record<string,string>; tiles: TileInfo[] };
+type TileInfo = { id: string; gridId?: string; layer?: 'uls' | 'asr'; path: string; siteCount: number; bytes: number; transferBytes: number };
+type TileCatalog = { schemaVersion: number; sourceDate: string; asrSourceDate?: string; importedAt: string; version: string; tileSizeDegrees: number; tileCount: number; siteCount: number; services: Record<string,string>; tiles: TileInfo[] };
 type Origin = { lat: number; lon: number; label: string };
 type Nearby = Site & { distance: number; bearing: number; relative: number };
 
@@ -17,6 +18,7 @@ const field = $('field'), video = $('camera') as HTMLVideoElement, markers = $('
 const markerNodes = new Map<string, HTMLButtonElement>();
 const list = $('site-list'), radiusInput = $('radius') as HTMLInputElement;
 const serviceFilter = $('service-filter') as HTMLSelectElement, frequencyFilter = $('frequency-filter') as HTMLSelectElement;
+const asrToggle = $('asr-toggle') as HTMLInputElement;
 const CAMERA_FOV = 58;
 let dataset: Dataset | null = null;
 let tileCatalog: TileCatalog | null = null;
@@ -83,8 +85,9 @@ function isPublicSafety(site: Site) {
   return /public safety/i.test(site.serviceName)
     || ['PW','GE','GF','GP','YE','YF','YP','SG','SY','YW','PA','SL','SP','QM','QT'].includes(site.service);
 }
-type ServiceKind = 'public-safety' | 'broadcast' | 'microwave' | 'aviation' | 'mobile' | 'radio';
+type ServiceKind = 'public-safety' | 'broadcast' | 'microwave' | 'aviation' | 'mobile' | 'structure' | 'radio';
 function serviceKind(site: Site): ServiceKind {
+  if (site.recordType === 'asr-structure') return 'structure';
   const label = `${site.serviceName} ${site.service}`.toLowerCase();
   if (isPublicSafety(site) || label.includes('public safety')) return 'public-safety';
   if (/broadcast|television|tv station/.test(label)) return 'broadcast';
@@ -100,6 +103,7 @@ function serviceIcon(site: Site) {
     microwave: '<path d="M4 6a12 12 0 0 0 12 12L4 6ZM4 6v12h12M16 18l4 4M19 4a8 8 0 0 1 0 11M16.5 6.5a4.5 4.5 0 0 1 0 6"/>',
     aviation: '<path d="m12 2 2.3 8.3 6.2 3.2v2l-6.8-1.8L13 21l-1-1-1-6.3L4 15.5v-2l6.2-3.2L12 2Z"/>',
     mobile: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 17h4M3 7a13 13 0 0 0 0 10M21 7a13 13 0 0 1 0 10"/>',
+    structure: '<path d="m12 3-8 18M12 3l8 18M7 14h10M9 9h6M4 21h16M12 3v18"/>',
     radio: '<path d="M12 3v4M7 21l5-14 5 14M9 15h6M10.5 11h3M4 7a11 11 0 0 1 0 10M20 7a11 11 0 0 0 0 10"/>'
   };
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${glyphs[serviceKind(site)]}</svg>`;
@@ -118,7 +122,7 @@ function inFrequencyFilter(site: Site) {
   return site.frequencies.some(inBand);
 }
 function visibleSites() {
-  return nearbySites.filter(s => s.confirmedSafeT === true
+  return nearbySites.filter(s => (s.recordType !== 'asr-structure' || asrToggle.checked)
     && (serviceFilter.value === 'all' || s.service === serviceFilter.value) && inFrequencyFilter(s));
 }
 function updateNearby() {
@@ -144,17 +148,14 @@ function renderSites() {
   $('nearby-total').textContent = String(items.length);
   $('site-count').textContent = items.length ? `${items.length} nearby ${items.length === 1 ? 'site' : 'sites'}` : 'No nearby sites';
   if (!items.length) {
-    const hasConfirmed = nearbySites.some(site => site.confirmedSafeT === true);
-    const message = !tileCatalog ? 'FCC coverage catalog unavailable' : !origin ? 'Start to find nearby SAFE-T sites' : !dataset ? 'Loading nearby FCC tiles' : nearbySites.length && !hasConfirmed ? 'No confirmed SAFE-T matches in this radius' : nearbySites.length ? 'No SAFE-T sites match these filters' : 'No active records in this radius';
-    const explanation = nearbySites.length && !hasConfirmed
-      ? 'This view only shows FCC records with an explicit reviewed SAFE-T cross-reference. Nearby active public-safety licenses are hidden unless they are confirmed matches.'
-      : !tileCatalog ? 'No current FCC tile catalog is installed. The app will not substitute another country or region.' : !origin ? 'Tap Start to use live location, or set a local manual origin. Only coarse FCC data tiles around the chosen radius are downloaded; exact coordinates stay on this phone.' : 'The phone filters licensed records locally. Your precise location is never sent to the data service.';
+    const message = !tileCatalog ? 'FCC coverage catalog unavailable' : !origin ? 'Start to find nearby FCC sites' : !dataset ? 'Loading nearby FCC tiles' : nearbySites.length ? 'No FCC sites match these filters' : 'No mapped FCC records in this radius';
+    const explanation = !tileCatalog ? 'No current FCC tile catalog is installed.' : !origin ? 'Tap Start to use live location, or set a local manual origin. Only coarse FCC data tiles around the chosen radius are downloaded; exact coordinates stay on this phone.' : 'No included record has a usable point location in this radius. Area-only authorizations and coordinate gaps remain outside the bearing map.';
     list.innerHTML = `<div class="list-empty"><span>⌁</span><strong>${message}</strong><p>${explanation}</p></div>`;
     updateFocusedTarget();
     return;
   }
   const ordered = [...items].sort((a,b) => sortNearest ? a.distance - b.distance : a.bearing - b.bearing);
-  list.innerHTML = ordered.map(site => `<button class="site-card${site.id === focusedSiteId ? ' selected' : ''}" data-site="${escapeHtml(site.id)}" aria-pressed="${site.id === focusedSiteId}" title="Show only this site in the field view"><span class="site-direction">${compassPoint(site.bearing)}</span><span class="site-main"><span class="site-title"><strong>${escapeHtml(site.siteName || site.licensee || site.callSign)}</strong>${site.confirmedSafeT ? '<span class="badge confirmed">SAFE-T</span>' : isPublicSafety(site) ? '<span class="badge">PUBLIC SAFETY</span>' : '<span class="badge">ACTIVE LICENSE</span>'}</span><span class="site-meta">${escapeHtml(site.callSign)} · ${escapeHtml(site.licensee)} · ${escapeHtml(site.serviceName)} · ${site.country}</span></span><span class="site-distance">${formatDistance(site.distance)}<small>${Math.round(site.bearing)}° ${compassPoint(site.bearing)}</small></span></button>`).join('');
+  list.innerHTML = ordered.map(site => `<button class="site-card${site.id === focusedSiteId ? ' selected' : ''}" data-site="${escapeHtml(site.id)}" aria-pressed="${site.id === focusedSiteId}" title="Show only this site in the field view"><span class="site-direction">${compassPoint(site.bearing)}</span><span class="site-main"><span class="site-title"><strong>${escapeHtml(site.siteName || site.licensee || site.callSign)}</strong>${site.recordType === 'asr-structure' ? '<span class="badge structure-badge">FCC STRUCTURE</span>' : site.confirmedSafeT ? '<span class="badge confirmed">SAFE-T</span>' : isPublicSafety(site) ? '<span class="badge">PUBLIC SAFETY</span>' : '<span class="badge">ACTIVE LICENSE</span>'}</span><span class="site-meta">${escapeHtml(site.callSign)} · ${escapeHtml(site.licensee || site.statusName || '')} · ${escapeHtml(site.serviceName)} · ${site.state || site.country}</span></span><span class="site-distance">${formatDistance(site.distance)}<small>${Math.round(site.bearing)}° ${compassPoint(site.bearing)}</small></span></button>`).join('');
   list.querySelectorAll<HTMLButtonElement>('.site-card').forEach(button => button.addEventListener('click', () => {
     focusedSiteId = focusedSiteId === button.dataset.site ? null : button.dataset.site || null;
     renderSites(); renderMarkers();
@@ -238,7 +239,9 @@ function showSite(id: string) {
   const site = nearbySites.find(s => s.id === id); if (!site) return;
   $('site-detail-heading').innerHTML = `<p class="detail-call">${escapeHtml(site.callSign)} · ${escapeHtml(site.service)}</p><div class="detail-title">${escapeHtml(site.siteName || site.licensee)}</div>`;
   const licenseLink = site.recordUrl || `https://wireless2.fcc.gov/UlsApp/UlsSearch/license.jsp?licKey=${encodeURIComponent(site.systemId)}`;
-  $('site-detail').innerHTML = `<div class="detail-grid"><div class="detail-item"><small>DIRECTION</small><span>${Math.round(site.bearing)}° ${compassPoint(site.bearing)}</span></div><div class="detail-item"><small>DISTANCE</small><span>${formatDistance(site.distance)}</span></div><div class="detail-item"><small>LICENSEE</small><span>${escapeHtml(site.licensee)}</span></div><div class="detail-item"><small>RADIO SERVICE</small><span>${escapeHtml(site.serviceName)} (${escapeHtml(site.service)}) · United States</span></div><div class="detail-item"><small>AUTHORIZED FREQUENCIES</small><span>${site.frequencies.length ? `${site.frequencies.slice(0,8).map(f => `${f.toFixed(4)} MHz`).join(', ')}${site.frequencies.length > 8 ? ` +${site.frequencies.length-8} more` : ''}` : 'Not available in this source record'}</span></div><div class="detail-item"><small>SITE</small><span>${escapeHtml([site.siteName,site.city,site.state].filter(Boolean).join(' · ') || 'Licensed site location')}</span></div></div><p class="notice">${site.confirmedSafeT ? `Confirmed SAFE-T reference: ${escapeHtml(site.safeTLabel || 'reviewed match')}.` : isPublicSafety(site) ? 'Active FCC public-safety license. This is not by itself a confirmed SAFE-T site or proof of a transmitter on air.' : 'Active FCC license record with transmitter/location details available from the source. A license does not prove a transmitter is on air or that a radio path is clear.'} The marker shows azimuth and distance only, not tower visibility or line of sight.</p><p class="detail-actions"><a href="${escapeHtml(licenseLink)}" target="_blank" rel="noopener">Open FCC ULS record ↗</a>${site.confirmedSafeT && site.safeTSource ? `<a href="${escapeHtml(site.safeTSource)}" target="_blank" rel="noopener">SAFE-T reference ↗</a>` : ''}</p>`;
+  const isStructure = site.recordType === 'asr-structure';
+  const value = isStructure ? (site.heightMeters ? `${site.heightMeters.toFixed(1)} m above ground` : 'Not listed') : site.frequencies.length ? `${site.frequencies.slice(0,8).map(f => `${f.toFixed(4)} MHz`).join(', ')}${site.frequencies.length > 8 ? ` +${site.frequencies.length-8} more` : ''}` : 'Not available in this source record';
+  $('site-detail').innerHTML = `<div class="detail-grid"><div class="detail-item"><small>DIRECTION</small><span>${Math.round(site.bearing)}° ${compassPoint(site.bearing)}</span></div><div class="detail-item"><small>DISTANCE</small><span>${formatDistance(site.distance)}</span></div><div class="detail-item"><small>${isStructure ? 'REGISTRANT' : 'LICENSEE'}</small><span>${escapeHtml(site.licensee || 'Not listed')}</span></div><div class="detail-item"><small>${isStructure ? 'REGISTRATION STATUS' : 'RADIO SERVICE'}</small><span>${escapeHtml(isStructure ? (site.statusName || '') : `${site.serviceName} (${site.service}) · United States`)}</span></div><div class="detail-item"><small>${isStructure ? 'STRUCTURE HEIGHT' : 'AUTHORIZED FREQUENCIES'}</small><span>${escapeHtml(value)}</span></div><div class="detail-item"><small>${isStructure ? 'FCC ASR NUMBER' : 'SITE'}</small><span>${escapeHtml(isStructure ? (site.registrationNumber || '') : ([site.siteName,site.city,site.state].filter(Boolean).join(' · ') || 'Licensed site location'))}</span></div></div><p class="notice">${isStructure ? 'FCC ASR identifies a registered antenna structure. It does not establish which radio systems are installed there or whether any transmitter is on air.' : site.confirmedSafeT ? `Confirmed SAFE-T reference: ${escapeHtml(site.safeTLabel || 'reviewed match')}.` : isPublicSafety(site) ? 'Active FCC public-safety license. This is not by itself a confirmed SAFE-T site or proof of a transmitter on air.' : 'Active FCC license record with transmitter/location details available from the source. A license does not prove a transmitter is on air or that a radio path is clear.'} The marker shows azimuth and distance only, not tower visibility or line of sight.</p><p class="detail-actions"><a href="${escapeHtml(licenseLink)}" target="_blank" rel="noopener">Open FCC ${isStructure ? 'ASR' : 'ULS'} record ↗</a>${site.confirmedSafeT && site.safeTSource ? `<a href="${escapeHtml(site.safeTSource)}" target="_blank" rel="noopener">SAFE-T reference ↗</a>` : ''}</p>`;
   ($('site-dialog') as HTMLDialogElement).showModal();
 }
 
@@ -439,8 +442,11 @@ function tileIdsForOrigin(point: Origin, radiusMiles: number): string[] {
     for (let rawLonIndex = firstLon; rawLonIndex <= lastLon; rawLonIndex++) {
       let lonIndex = ((rawLonIndex % longitudeCells) + longitudeCells) % longitudeCells;
       if (lonIndex >= longitudeCells / 2) lonIndex -= longitudeCells;
-      const id = `${latIndex}_${lonIndex}`;
-      if (tileById.has(id)) found.push(id);
+      const gridId = `${latIndex}_${lonIndex}`;
+      for (const layer of (asrToggle.checked ? ['uls', 'asr'] as const : ['uls'] as const)) {
+        const id = `${layer}:${gridId}`;
+        if (tileById.has(id)) found.push(id);
+      }
     }
   }
   return [...new Set(found)];
@@ -449,7 +455,7 @@ function rebuildDataset() {
   if (!tileCatalog) { dataset = null; return; }
   const sites = [...loadedTiles.values()].flat();
   dataset = {
-    schemaVersion: 1, country: 'US', source: 'FCC Universal Licensing System (ULS) complete license public access files',
+    schemaVersion: 1, country: 'US', source: 'FCC ULS and optional ASR public access files',
     sourceDate: tileCatalog.sourceDate, importedAt: tileCatalog.importedAt,
     sourceUrl: 'https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf',
     scope: `${loadedTiles.size} cached geographic tiles`, services: tileCatalog.services, siteCount: sites.length, sites,
@@ -457,7 +463,7 @@ function rebuildDataset() {
 }
 function updateTileStatus(ids: string[], failed = false) {
   if (!tileCatalog) return;
-  const stale = (Date.now() - Date.parse(`${tileCatalog.sourceDate}T00:00:00Z`)) / 86400000 > 14;
+  const stale = [tileCatalog.sourceDate, tileCatalog.asrSourceDate].filter(Boolean).some(date => (Date.now() - Date.parse(`${date}T00:00:00Z`)) / 86400000 > 14);
   const loaded = ids.filter(id => loadedTiles.has(id));
   const neededBytes = ids.reduce((total, id) => total + (tileById.get(id)?.transferBytes || 0), 0);
   const label = failed ? ' · some tiles unavailable' : '';
@@ -475,7 +481,7 @@ async function loadNearbyTiles() {
   const recentFailure = ids.some(id => Date.now() - (failedTileAt.get(id) || 0) <= 30_000);
   updateTileStatus(ids, recentFailure);
   if (!missing.length) { updateNearby(); return; }
-  $('data-status').textContent = `FCC ULS · downloading ${missing.length} nearby tile${missing.length === 1 ? '' : 's'}…`;
+  $('data-status').textContent = `FCC data · downloading ${missing.length} nearby tile${missing.length === 1 ? '' : 's'}…`;
   await Promise.all(missing.map(async id => {
     const tile = tileById.get(id);
     if (!tile) return;
@@ -502,22 +508,31 @@ async function loadDataset() {
   try {
     const response = await fetch(`${import.meta.env.BASE_URL}data/fcc-catalog.json`, {cache:'no-cache'});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    tileCatalog = await response.json() as TileCatalog;
-    if (tileCatalog.schemaVersion !== 1 || !Array.isArray(tileCatalog.tiles)) throw new Error('Invalid FCC catalog');
+    const ulsCatalog = await response.json() as TileCatalog;
+    if (ulsCatalog.schemaVersion !== 1 || !Array.isArray(ulsCatalog.tiles)) throw new Error('Invalid FCC catalog');
+    let asrCatalog: TileCatalog | null = null;
+    try {
+      const asrResponse = await fetch(`${import.meta.env.BASE_URL}data/asr-catalog.json`, {cache:'no-cache'});
+      if (asrResponse.ok) {
+        const parsed = await asrResponse.json() as TileCatalog;
+        if (parsed.schemaVersion === 1 && Array.isArray(parsed.tiles)) asrCatalog = parsed;
+      }
+    } catch { /* ASR is an optional, separate structure layer. */ }
+    tileCatalog = {...ulsCatalog, asrSourceDate:asrCatalog?.sourceDate, tiles:[...ulsCatalog.tiles.map(t => ({...t, id:`uls:${t.id}`, gridId:t.id, layer:'uls' as const})), ...(asrCatalog?.tiles || []).map(t => ({...t, id:`asr:${t.id}`, gridId:t.id, layer:'asr' as const}))], tileCount:ulsCatalog.tileCount + (asrCatalog?.tileCount || 0)};
     tileById.clear();
     for (const tile of tileCatalog.tiles) tileById.set(tile.id, tile);
     serviceFilter.replaceChildren(new Option('All included services', 'all'));
     for (const [code, name] of Object.entries(tileCatalog.services)) { const option=document.createElement('option'); option.value=code; option.textContent=`${name} · ${code}`; serviceFilter.append(option); }
-    $('data-status').textContent = `FCC ULS · ${tileCatalog.tileCount.toLocaleString()} populated geographic tiles`;
-    $('data-date').textContent = `Source ${tileCatalog.sourceDate} · imported ${tileCatalog.importedAt}`;
-    $('filter-explainer').textContent = `The field view shows only FCC records explicitly cross-referenced by a reviewed SAFE-T match. Other active public-safety and commercial licenses are hidden. The phone requests versioned 0.5° geographic cells around the current radius, downloads new cells as you move, and caches them on this device; exact coordinates are not sent. This snapshot contains no reviewed SAFE-T matches among ${tileCatalog.siteCount.toLocaleString()} mapped active FCC locations.`;
+    $('data-status').textContent = `FCC ULS · ${ulsCatalog.tileCount.toLocaleString()} tiles${asrCatalog ? ` · ASR · ${asrCatalog.tileCount.toLocaleString()} structure tiles` : ''}`;
+    $('data-date').textContent = `ULS source ${ulsCatalog.sourceDate} · imported ${ulsCatalog.importedAt}${asrCatalog ? ` · ASR source ${asrCatalog.sourceDate} · imported ${asrCatalog.importedAt}` : ' · ASR layer unavailable'}`;
+    $('filter-explainer').textContent = `Active ULS license points are included. The optional ASR layer shows active registered antenna structures (constructed or granted); granted registrations may not yet be built. The phone requests coarse 0.5° geographic cells around the current radius and caches them on this device; exact coordinates are not sent. Market/area-only licenses and records without usable transmitter coordinates cannot be placed on the bearing map.`;
     if (origin) void loadNearbyTiles(); else renderSites();
   } catch {
     tileCatalog = null; dataset = null; tileById.clear();
     $('data-status').textContent = 'FCC data catalog unavailable · coverage gap';
     $('data-date').textContent = 'No current FCC tile snapshot is installed';
     $('data-status').parentElement?.querySelector('.data-dot')?.classList.remove('active');
-    $('filter-explainer').textContent = 'No FCC site snapshot is installed. The app does not substitute other-country records for U.S. coverage.';
+    $('filter-explainer').textContent = 'No FCC ULS site snapshot is installed. The app does not substitute other-country records for U.S. coverage.';
     $('site-list').innerHTML = '<div class="list-empty"><span>⌁</span><strong>FCC coverage is not installed</strong><p>Camera and compass view can run, but FCC site markers require a current tile import. The VPS stores only static public FCC files, not a user database.</p></div>';
   }
 }
@@ -525,6 +540,7 @@ async function loadDataset() {
 radiusInput.addEventListener('input', () => { updateNearby(); void loadNearbyTiles(); });
 serviceFilter.addEventListener('change', () => { renderSites(); renderMarkers(); renderRadar(); });
 frequencyFilter.addEventListener('change', () => { renderSites(); renderMarkers(); renderRadar(); });
+asrToggle.addEventListener('change', () => { void loadNearbyTiles(); });
 $('sort-button').addEventListener('click', () => { sortNearest = !sortNearest; $('sort-button').textContent = sortNearest ? 'Nearest first ↓' : 'Direction ↑'; renderSites(); });
 $('settings-toggle').addEventListener('click', () => ($('settings-dialog') as HTMLDialogElement).showModal());
 $('origin-edit').addEventListener('click', () => ($('origin-dialog') as HTMLDialogElement).showModal());
