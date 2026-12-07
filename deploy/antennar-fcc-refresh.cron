@@ -1,0 +1,9 @@
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+CRON_TZ=UTC
+
+# Daily FCC ULS transaction files describe the prior day's license changes.
+0 13 * * * root /usr/bin/flock -n /run/lock/antennar-fcc-refresh.lock /usr/bin/python3 /opt/antennar-fcc-refresh/tools/update_fcc_daily.py --output /var/www/antennar.ftnsa.com/data/fcc-sites.json >> /var/log/antennar-fcc-refresh.log 2>&1
+
+# Weekly complete-file reconciliation, using the same lock as the daily updater.
+0 12 * * 0 root /usr/bin/flock -n /run/lock/antennar-fcc-refresh.lock /usr/bin/python3 /opt/antennar-fcc-refresh/tools/import_fcc.py --states "AL,AK,AZ,AR,CA,CO,CT,DE,FL,GA,HI,ID,IL,IN,IA,KS,KY,LA,ME,MD,MA,MI,MN,MS,MO,MT,NE,NV,NH,NJ,NM,NY,NC,ND,OH,OK,OR,PA,RI,SC,SD,TN,TX,UT,VT,VA,WA,WV,WI,WY,DC,AS,GU,MP,PR,VI" --spatial-tiles --output /var/www/antennar.ftnsa.com/data/fcc-sites.json >> /var/log/antennar-fcc-refresh.log 2>&1
