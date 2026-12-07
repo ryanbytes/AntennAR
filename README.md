@@ -44,7 +44,7 @@ For a faster regional refresh, use `--states "IN,IL,MI,OH,KY"`. The importer upd
 
 The imported layers cover FCC ULS license records and current ASR antenna-structure registrations that include usable point locations. The app does **not** yet cover FCC broadcast stations maintained in the separate Licensing and Management System (LMS), market/area authorizations without a transmitter point, or ULS records without usable coordinates. A location-less authorization cannot be assigned a truthful bearing; it remains out of the aiming map until FCC data provides a transmitter point or an explicit geographic area that the UI can show separately. The LMS download page is first-party FCC public data, but it returned HTTP 403 from the available import environment; no third-party copy is used as a substitute. This is not a complete inventory of every FCC authorization or every physical transmitter. The app states these coverage limits and displays source dates for each layer.
 
-An FCC license is an authorization, not proof that equipment is currently transmitting. SAFE-T is not inferred from public-safety service codes or frequencies. A site is labeled as a confirmed SAFE-T match only when a separately reviewed exact FCC system/location cross-reference is supplied through `--safe-t-matches`.
+An FCC license is an authorization, not proof that equipment is currently transmitting. A public-safety service code does not identify a specific radio system or prove a transmitter is on air.
 
 The importer uses FCC's public access files and does not scrape or repackage third-party copies. FCC format and field references:
 
