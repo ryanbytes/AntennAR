@@ -27,7 +27,7 @@ INDEX_ROW = re.compile(
 
 
 def get(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "AntennAR-data-import/1.0"})
+    request = urllib.request.Request(url)
     with urllib.request.urlopen(request, timeout=180) as response:
         body = response.read()
     if not zipfile.is_zipfile(BytesIO(body)):
@@ -36,7 +36,7 @@ def get(url: str) -> bytes:
 
 
 def daily_index() -> dict[str, tuple[date, int]]:
-    request = urllib.request.Request(DAILY_BASE, headers={"User-Agent": "AntennAR-data-import/1.0"})
+    request = urllib.request.Request(DAILY_BASE)
     with urllib.request.urlopen(request, timeout=60) as response:
         html = response.read().decode("latin-1", "replace")
     result: dict[str, tuple[date, int]] = {}
