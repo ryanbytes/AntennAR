@@ -51,23 +51,23 @@
       </section>
 
       <section class="nearby-section">
-        <div class="section-heading"><div><p class="eyebrow">FIELD TARGETS</p><h1>Nearby SAFE-T sites <span id="nearby-total">0</span></h1></div><button class="text-button" id="sort-button">Nearest first ↓</button></div>
+        <div class="section-heading"><div><p class="eyebrow">FIELD TARGETS</p><h1>Nearby FCC sites <span id="nearby-total">0</span></h1></div><button class="text-button" id="sort-button">Nearest first ↓</button></div>
         <div class="filter-row">
-          <span class="scope-pill">CONFIRMED SAFE-T ONLY</span>
+          <label class="layer-toggle"><input id="asr-toggle" type="checkbox" /><span>FCC registered structures</span></label>
           <select id="service-filter" aria-label="Filter by radio service"><option value="all">All included services</option></select>
           <select id="frequency-filter" aria-label="Filter by frequency range"><option value="all">All frequencies</option><option value="vhf">VHF · 30–300 MHz</option><option value="uhf">UHF · 300–1000 MHz</option><option value="700800">700/800 MHz</option><option value="other">Other</option></select>
         </div>
-        <div class="site-list" id="site-list"><div class="list-empty"><span>⌁</span><strong>Start to find nearby SAFE-T sites</strong><p>Only confirmed SAFE-T matches are shown. Site records and location filtering stay on this phone.</p></div></div>
+        <div class="site-list" id="site-list"><div class="list-empty"><span>⌁</span><strong>Start to find nearby FCC sites</strong><p>Active ULS licenses are shown. Tower registrations can be added as a separate structure layer. Location filtering stays on this phone.</p></div></div>
       </section>
 
-      <footer class="data-footer"><div class="data-indicator"><span class="data-dot"></span><span id="data-status">FCC data not loaded</span></div><span id="data-date">No source date</span><span class="attribution" id="data-attribution"></span><p>Coverage: FCC ULS site-oriented license archives with mapped location records. Broadcast LMS licenses, market-only authorizations, and records without usable coordinates are not included. The phone requests coarse 0.5° cells around the selected radius; exact coordinates stay on this device. An active license does not prove a transmitter is on air, a tower is visible, or a path is clear.</p></footer>
+      <footer class="data-footer"><div class="data-indicator"><span class="data-dot"></span><span id="data-status">FCC data not loaded</span></div><span id="data-date">No source date</span><span class="attribution" id="data-attribution"></span><p>Coverage: active FCC ULS licenses with mapped point locations. Broadcast LMS, market/area-only authorizations, and licenses without usable coordinates are separate gaps. Optional ASR registrations describe structures and may not identify what radio equipment is on them. The phone requests coarse 0.5° cells around the selected radius; exact coordinates stay on this device. A license or registration does not prove a transmitter is on air, a tower is visible, or a path is clear.</p></footer>
     </main>
 
     <dialog id="settings-dialog" class="sheet">
       <form method="dialog"><div class="sheet-grabber"></div><div class="sheet-header"><div><p class="eyebrow">LOCAL SETTINGS</p><h2>Field setup</h2></div><button class="icon-button" aria-label="Close settings">×</button></div>
         <div class="setting-block"><h3>Origin override</h3><p>Use your live device location by default. A manual origin is stored only on this device.</p><div class="coordinate-fields"><label>Latitude<input id="manual-lat" inputmode="decimal" placeholder="Latitude" /></label><label>Longitude<input id="manual-lon" inputmode="decimal" placeholder="Longitude" /></label></div><div class="setting-actions"><button type="button" class="secondary-button" id="save-origin">Save origin on device</button><button type="button" class="quiet-button" id="clear-origin">Use device location</button></div></div>
         <div class="setting-block"><h3>Sensor help</h3><p>Camera and sensors require HTTPS in phone browsers. On iPhone, tap Start to grant motion and compass access. In a moving car, AntennAR uses GPS travel direction when the browser provides a reliable heading; keep the phone aimed toward the front of the vehicle. Three recent course fixes suppress isolated GPS jumps. The last GPS course stays locked while stopped, since the car can disturb the phone compass. Tap Stop field view and Start again to reset the heading source.</p></div>
-        <div class="setting-block"><h3>Data scope</h3><p id="filter-explainer">Only FCC records explicitly cross-referenced by a reviewed SAFE-T match are shown. Nearby public-safety licenses without a confirmed match are hidden.</p><p>An FCC license does not prove a transmitter is on air or that the radio path is clear. The current snapshot has no reviewed SAFE-T matches.</p></div>
+        <div class="setting-block"><h3>Data scope</h3><p id="filter-explainer">Active FCC ULS license points are shown. Market/area-only authorizations and records without usable coordinates cannot be placed by bearing. Optional ASR points are registered structures, not confirmed radio transmitters.</p><p>An FCC license does not prove a transmitter is on air or that the radio path is clear.</p></div>
       </form>
     </dialog>
 
