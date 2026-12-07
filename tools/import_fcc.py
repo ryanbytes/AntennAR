@@ -88,21 +88,7 @@ def source_timestamp(zf: zipfile.ZipFile) -> datetime:
     return max(dates, default=datetime.now(timezone.utc))
 
 
-def load_safe_t_matches(path: Path | None) -> dict[tuple[str, str], dict]:
-    if path is None:
-        return {}
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    matches: dict[tuple[str, str], dict] = {}
-    for item in payload.get("matches", []):
-        if item.get("reviewed") is not True:
-            continue
-        if not str(item.get("sourceUrl", "")).startswith("https://"):
-            raise ValueError("Reviewed SAFE-T match references must be HTTPS URLs")
-        matches[(str(item["systemId"]).strip(), str(item["locationNumber"]).strip())] = item
-    return matches
-
-
-def read_archive(name: str, states: set[str], data: bytes, matches: dict[tuple[str, str], dict], *, require_active: bool = True) -> tuple[list[dict], datetime, set[str]]:
+def read_archive(name: str, states: set[str], data: bytes, *, require_active: bool = True) -> tuple[list[dict], datetime, set[str]]:
     zf = zipfile.ZipFile(BytesIO(data))
     licenses: dict[str, dict] = {}
     changed_ids: set[str] = set()
@@ -143,7 +129,6 @@ def read_archive(name: str, states: set[str], data: bytes, matches: dict[tuple[s
         uid, loc = row[1].strip(), row[8].strip()
         license_row = licenses[uid]
         service = license_row["service"]
-        match = matches.get((uid, loc))
         sites.append({
             "id": f"US:{uid}:{loc}", "country": "US", "systemId": uid,
             "callSign": license_row["callSign"], "licensee": licensees.get(uid, license_row["callSign"]),
@@ -151,7 +136,6 @@ def read_archive(name: str, states: set[str], data: bytes, matches: dict[tuple[s
             "state": state, "city": row[12].strip(), "siteName": row[42].strip(), "lat": round(lat, 6), "lon": round(lon, 6),
             "frequencies": sorted(frequencies.get((uid, loc), set())), "licenseStatus": "Active",
             "recordUrl": f"https://wireless2.fcc.gov/UlsApp/UlsSearch/license.jsp?licKey={uid}",
-            **({"confirmedSafeT": True, "safeTLabel": match.get("label", "Reviewed SAFE-T match"), "safeTSource": match["sourceUrl"]} if match else {}),
         })
     return sites, source_timestamp(zf), changed_ids
 
@@ -188,7 +172,6 @@ def main() -> None:
     parser.add_argument("--states", required=True, help="Comma-separated US state abbreviations and territories to import")
     parser.add_argument("--archives", default=",".join(ARCHIVES), help="Comma-separated FCC complete archive groups (default: all site-based groups with transmitter location records)")
     parser.add_argument("--input-dir", type=Path, help="Use official FCC ZIP files already downloaded into this directory")
-    parser.add_argument("--safe-t-matches", type=Path, help="Optional reviewed exact ULS system/location match list")
     parser.add_argument("--output", type=Path, default=Path("public/data/fcc-sites.json"))
     parser.add_argument("--spatial-tiles", action="store_true", help="Write versioned 0.5-degree cells so phones download only cells around their local origin and radius")
     args = parser.parse_args()
@@ -197,14 +180,13 @@ def main() -> None:
     if not states or any(not re.fullmatch(r"[A-Z]{2}", x) for x in states): parser.error("--states requires two-letter postal abbreviations")
     if not archives or any(not re.fullmatch(r"[A-Za-z0-9_-]+", x) for x in archives): parser.error("--archives requires FCC archive group names")
     all_sites: list[dict] = []
-    matches = load_safe_t_matches(args.safe_t_matches)
     source_date = datetime.min.replace(tzinfo=timezone.utc)
     for archive in archives:
         local_archive = args.input_dir / f"l_{archive}.zip" if args.input_dir else None
         data = local_archive.read_bytes() if local_archive and local_archive.is_file() else get(BASE + f"l_{archive}.zip")
         if not zipfile.is_zipfile(BytesIO(data)):
             raise RuntimeError(f"FCC input was not a ZIP archive: {local_archive or archive}")
-        sites, stamp, _ = read_archive(archive, states, data, matches)
+        sites, stamp, _ = read_archive(archive, states, data)
         all_sites.extend(sites); source_date = max(source_date, stamp)
         print(f"{archive}: {len(sites):,} active locations", file=sys.stderr)
     # Site records can be duplicated between archive groups; one service's record wins.
