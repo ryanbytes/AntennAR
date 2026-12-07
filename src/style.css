@@ -42,7 +42,7 @@ html,body{width:100%;min-width:0;overflow-x:hidden}
 .field.radar-on .empty-field{display:none}
 .marker{width:44px;text-align:center}
 .marker-pin{position:relative;left:50%;transform:translateX(-50%)}
-.marker-card{position:absolute;display:block;top:calc(100% + 6px + var(--label-row,0) * 46px);left:50%;right:auto;width:min(190px,58vw);max-width:none;margin:0;padding:6px 8px;transform:translateX(calc(-50% + var(--label-shift,0px)));text-align:left;pointer-events:none}
+.marker-card{position:absolute;display:block;top:calc(100% + 6px + var(--label-row,0) * 64px);left:50%;right:auto;width:min(190px,58vw);max-width:none;margin:0;padding:6px 8px;transform:translateX(calc(-50% + var(--label-shift,0px)));text-align:left;pointer-events:none}
 .marker-card span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .marker.focused .marker-card{display:block}
 .marker.edge-left .marker-card,.marker.edge-right .marker-card{left:50%;right:auto;transform:translateX(calc(-50% + var(--label-shift,0px)));text-align:left}
