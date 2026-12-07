@@ -3,4 +3,4 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 CRON_TZ=UTC
 
 # Daily FCC ULS transaction files describe the prior day's license changes.
-0 13 * * * root /usr/bin/flock -n /run/lock/antennar-fcc-refresh.lock /usr/bin/python3 /opt/antennar-fcc-refresh/tools/update_fcc_daily.py --output /var/www/antennar.ftnsa.com/data/fcc-sites.json >> /var/log/antennar-fcc-refresh.log 2>&1
+0 15 * * * root /usr/bin/flock -n /run/lock/antennar-fcc-refresh.lock /usr/bin/python3 /opt/antennar-fcc-refresh/tools/update_fcc_daily.py --output /var/www/antennar.ftnsa.com/data/fcc-sites.json >> /var/log/antennar-fcc-refresh.log 2>&1
