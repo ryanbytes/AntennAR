@@ -40,3 +40,9 @@ html,body{width:100%;min-width:0;overflow-x:hidden}
 .marker{transition:left 180ms ease-out}
 .layer-toggle{display:flex;align-items:center;gap:7px;min-height:36px;padding:0 9px;border:1px solid #344546;border-radius:9px;color:#b7c6c0;font-size:11px;white-space:nowrap}.layer-toggle input{width:17px;height:17px;accent-color:#8ee3be}.marker.service-structure .marker-pin{color:#f3d48e;border-color:#987d46;box-shadow:0 0 0 4px #f3d48e22,0 3px 12px #0008}.structure-badge{border-color:#8d7845!important;color:#f3d48e!important}
 .field.radar-on .empty-field{display:none}
+.marker{width:44px;text-align:center}
+.marker-pin{position:relative;left:50%;transform:translateX(-50%)}
+.marker-card{position:absolute;display:block;top:calc(16px + var(--label-row,0) * 38px);left:50%;right:auto;width:min(190px,58vw);max-width:none;margin:0;transform:translateX(calc(-50% + var(--label-shift,0px)));text-align:left;pointer-events:none}
+.marker-card span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.marker.focused .marker-card{display:block}
+.marker.edge-left .marker-card,.marker.edge-right .marker-card{left:50%;right:auto;transform:translateX(calc(-50% + var(--label-shift,0px)));text-align:left}
