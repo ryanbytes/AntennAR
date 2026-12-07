@@ -199,10 +199,30 @@ function renderMarkers() {
   }
   const activeIds = new Set(onscreen.map(site => site.id));
   for (const [id, node] of markerNodes) if (!activeIds.has(id)) { node.remove(); markerNodes.delete(id); }
+  // Keep labels readable below each bearing pin; stack labels when their boxes collide.
+  const fieldWidth = field.clientWidth;
+  const labelWidth = Math.min(190, window.innerWidth * 0.58);
+  const rowEnds: number[] = [];
+  const labelLayout = new Map<string, { row: number; shift: number }>();
+  for (const site of [...onscreen].sort((a, b) => {
+    const aDelta = ((a.bearing - heading! + 540) % 360) - 180;
+    const bDelta = ((b.bearing - heading! + 540) % 360) - 180;
+    return aDelta - bDelta;
+  })) {
+    const delta = ((site.bearing - heading! + 540) % 360) - 180;
+    const x = Math.max(3, Math.min(97, 50 + delta / (fov / 2) * 50));
+    const pinX = fieldWidth * x / 100;
+    const labelCenter = Math.max(labelWidth / 2 + 5, Math.min(fieldWidth - labelWidth / 2 - 5, pinX));
+    const left = labelCenter - labelWidth / 2, right = labelCenter + labelWidth / 2;
+    let row = rowEnds.findIndex(end => left >= end + 5);
+    if (row < 0) row = rowEnds.length;
+    rowEnds[row] = right;
+    labelLayout.set(site.id, {row, shift: labelCenter - pinX});
+  }
   for (const site of onscreen) {
     const delta = ((site.bearing - heading! + 540) % 360) - 180;
     const x = Math.max(3, Math.min(97, 50 + delta / (fov / 2) * 50));
-    const y = 54;
+    const y = 42;
     const offscreen = Math.abs(delta) > fov / 2;
     const edge = x < 18 ? ' edge-left' : x > 82 ? ' edge-right' : '';
     const focused = site.id === focusedSiteId;
@@ -219,10 +239,14 @@ function renderMarkers() {
     }
     node.dataset.site = site.id;
     node.className = `marker service-${kind}${offscreen ? ' offscreen' : ''}${edge}${focused ? ' focused' : ''}`;
-    node.style.left = `${x}%`; node.style.top = `${y}%`; node.setAttribute('aria-label', `${markerIdentity(site)}, ${site.licensee}, ${site.serviceName}, ${markerFrequency(site)}, ${Math.round(site.bearing)} degrees ${compassPoint(site.bearing)}, ${formatDistance(site.distance)}`);
+    const labelPosition = labelLayout.get(site.id)!;
+    node.style.left = `${x}%`; node.style.top = `${y}%`;
+    node.style.setProperty('--label-row', `${labelPosition.row}`);
+    node.style.setProperty('--label-shift', `${labelPosition.shift}px`);
+    node.setAttribute('aria-label', `${markerIdentity(site)}, ${site.licensee}, ${site.serviceName}, ${markerFrequency(site)}, ${Math.round(site.bearing)} degrees ${compassPoint(site.bearing)}, ${formatDistance(site.distance)}`);
     const cue = offscreen ? (delta > 0 ? 'TURN RIGHT' : 'TURN LEFT') : `${Math.round(site.bearing)}° ${compassPoint(site.bearing)}`;
     const frequency = markerFrequency(site);
-    const content = `<span class="marker-pin">${serviceIcon(site)}</span>${focused ? `<span class="marker-card"><strong>${escapeHtml(markerIdentity(site))}</strong><span>${escapeHtml(site.licensee)} · ${escapeHtml(site.serviceName)}</span><span>${frequency ? `${escapeHtml(frequency)} · ` : ''}${cue} · ${formatDistance(site.distance)}</span></span>` : ''}`;
+    const content = `<span class="marker-pin">${serviceIcon(site)}</span><span class="marker-card"><strong>${escapeHtml(markerIdentity(site))}</strong><span>${escapeHtml(site.licensee)} · ${escapeHtml(site.serviceName)}</span><span>${frequency ? `${escapeHtml(frequency)} · ` : ''}${cue} · ${formatDistance(site.distance)}</span></span>`;
     if (node.dataset.content !== content) { node.innerHTML = content; node.dataset.content = content; }
   }
 }
@@ -373,8 +397,13 @@ function onOrientation(event: Event) {
   if (headingSource === 'gps') return;
   const e = event as DeviceOrientationEvent & { webkitCompassHeading?:number; webkitCompassAccuracy?:number; absolute?:boolean };
   let degrees: number | null = null;
-  if (typeof e.webkitCompassHeading === 'number' && (e.webkitCompassAccuracy === undefined || e.webkitCompassAccuracy < 45)) degrees = e.webkitCompassHeading;
-  else if (e.absolute && typeof e.alpha === 'number' && typeof e.beta === 'number' && typeof e.gamma === 'number') {
+  const compassAccuracy = e.webkitCompassAccuracy;
+  // iOS reports -1 when its compass is uncalibrated; never use that heading.
+  const appleCompassUnreliable = typeof compassAccuracy === 'number'
+    && (!Number.isFinite(compassAccuracy) || compassAccuracy < 0 || compassAccuracy > 30);
+  if (typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading)
+    && !appleCompassUnreliable) degrees = e.webkitCompassHeading;
+  else if (!appleCompassUnreliable && e.absolute && typeof e.alpha === 'number' && typeof e.beta === 'number' && typeof e.gamma === 'number') {
     degrees = cameraAzimuth(e.alpha, e.beta, e.gamma);
   }
   if (degrees === null) return;
@@ -566,4 +595,4 @@ const saved = localStorage.getItem('antennar.manual-origin');
 if (saved) try { const point=JSON.parse(saved) as {lat:number;lon:number}; if (Number.isFinite(point.lat)&&Number.isFinite(point.lon)) { origin={...point,label:'Manual origin · stored on this device'}; usingManualOrigin=true; $('origin-label').textContent='Using manual origin · on device'; $('gps-dot').classList.add('active'); } } catch { localStorage.removeItem('antennar.manual-origin'); }
 window.addEventListener('beforeunload', locationStop);
 void loadDataset();
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-radar-visible`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
+if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js?refresh=20261207-heading-labels`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
